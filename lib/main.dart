@@ -581,25 +581,39 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     }
   }
 
-  void _primeIconLoads(List<_AppNotificationGroup> groups) {
+  void _primeIconLoads(List<AppNotificationGroup> groups) {
     for (final group in groups) {
       _ensureAppIcon(group.packageName);
     }
   }
 
-  void _openAppFolder(_AppNotificationGroup group) {
+  void _openAppFolder(List<AppNotificationGroup> groups, int initialIndex) {
+    if (groups.isEmpty) {
+      return;
+    }
+    final copiedGroups = groups
+        .map(
+          (group) => AppNotificationGroup(
+            appName: group.appName,
+            packageName: group.packageName,
+            notifications: group.notifications
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList(growable: false),
+            latestTimestamp: group.latestTimestamp,
+          ),
+        )
+        .toList(growable: false);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => AppNotificationsScreen(
-          appName: group.appName,
-          packageName: group.packageName,
-          notifications: List<Map<String, dynamic>>.from(group.notifications),
+          groups: copiedGroups,
+          initialIndex: initialIndex,
         ),
       ),
     );
   }
 
-  List<_AppNotificationGroup> _groupedNotifications() {
+  List<AppNotificationGroup> _groupedNotifications() {
     final grouped = <String, List<Map<String, dynamic>>>{};
     for (final notification in _notifications) {
       final packageName = _packageName(notification);
@@ -614,7 +628,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         (a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int),
       );
       final first = items.first;
-      return _AppNotificationGroup(
+      return AppNotificationGroup(
         appName: _appName(first),
         packageName: entry.key,
         notifications: items,
@@ -669,7 +683,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     );
   }
 
-  Widget _overviewCard(List<_AppNotificationGroup> groups) {
+  Widget _overviewCard(List<AppNotificationGroup> groups) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -908,7 +922,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
                                   const Icon(Icons.chevron_right_rounded),
                                 ],
                               ),
-                              onTap: () => _openAppFolder(group),
+                              onTap: () => _openAppFolder(groups, index),
                             ),
                           );
                         },
@@ -963,8 +977,8 @@ class _NotificationListScreenState extends State<NotificationListScreen>
   }
 }
 
-class _AppNotificationGroup {
-  const _AppNotificationGroup({
+class AppNotificationGroup {
+  const AppNotificationGroup({
     required this.appName,
     required this.packageName,
     required this.notifications,
@@ -977,17 +991,68 @@ class _AppNotificationGroup {
   final int latestTimestamp;
 }
 
-class AppNotificationsScreen extends StatelessWidget {
-  const AppNotificationsScreen({
+class AppNotificationsScreen extends StatefulWidget {
+  AppNotificationsScreen({
     super.key,
-    required this.appName,
-    required this.packageName,
-    required this.notifications,
-  });
+    List<AppNotificationGroup>? groups,
+    int? initialIndex,
+    String? appName,
+    String? packageName,
+    List<Map<String, dynamic>>? notifications,
+  }) : groups =
+           groups ??
+           <AppNotificationGroup>[
+             AppNotificationGroup(
+               appName: (appName ?? '').trim().isEmpty
+                   ? 'Unknown app'
+                   : appName!,
+               packageName: packageName ?? 'unknown.package',
+               notifications: (notifications ?? [])
+                   .map((item) => Map<String, dynamic>.from(item))
+                   .toList(growable: false),
+               latestTimestamp:
+                   (notifications != null && notifications.isNotEmpty)
+                   ? ((notifications.first['timestamp'] as int?) ?? 0)
+                   : 0,
+             ),
+           ],
+       initialIndex = initialIndex ?? 0;
 
-  final String appName;
-  final String packageName;
-  final List<Map<String, dynamic>> notifications;
+  final List<AppNotificationGroup> groups;
+  final int initialIndex;
+
+  @override
+  State<AppNotificationsScreen> createState() => _AppNotificationsScreenState();
+}
+
+class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.groups.isEmpty) {
+      _currentIndex = 0;
+      _pageController = PageController();
+      return;
+    }
+    final maxIndex = widget.groups.length - 1;
+    if (widget.initialIndex < 0) {
+      _currentIndex = 0;
+    } else if (widget.initialIndex > maxIndex) {
+      _currentIndex = maxIndex;
+    } else {
+      _currentIndex = widget.initialIndex;
+    }
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   String _previewTitle(Map<String, dynamic> notification) {
     final title = '${notification['title'] ?? ''}'.trim();
@@ -1014,11 +1079,29 @@ class AppNotificationsScreen extends StatelessWidget {
     return TimeOfDay.fromDateTime(date).format(context);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final sorted = List<Map<String, dynamic>>.from(
-      notifications,
-    )..sort((a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int));
+  void _goTo(int index) {
+    if (index < 0 || index >= widget.groups.length) {
+      return;
+    }
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  List<Map<String, dynamic>> _sortedNotifications(AppNotificationGroup group) {
+    final sorted = group.notifications
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+    sorted.sort(
+      (a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int),
+    );
+    return sorted;
+  }
+
+  Widget _appPage(BuildContext context, AppNotificationGroup group) {
+    final sorted = _sortedNotifications(group);
     final latestTimestamp = sorted.isEmpty
         ? 0
         : sorted.first['timestamp'] as int;
@@ -1026,102 +1109,169 @@ class AppNotificationsScreen extends StatelessWidget {
         ? 0
         : sorted.last['timestamp'] as int;
 
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    group.packageName,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppPalette.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        avatar: const Icon(
+                          Icons.inventory_2_outlined,
+                          size: 16,
+                        ),
+                        label: Text('Count: ${sorted.length}'),
+                      ),
+                      if (latestTimestamp > 0)
+                        Chip(
+                          avatar: const Icon(Icons.bolt_rounded, size: 16),
+                          label: Text(
+                            'Latest: ${_fullTimestamp(context, latestTimestamp)}',
+                          ),
+                        ),
+                      if (oldestTimestamp > 0)
+                        Chip(
+                          avatar: const Icon(Icons.history_rounded, size: 16),
+                          label: Text(
+                            'Oldest: ${_fullTimestamp(context, oldestTimestamp)}',
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
+            itemCount: sorted.length,
+            itemBuilder: (context, index) {
+              final notification = sorted[index];
+              final timestamp = notification['timestamp'] as int? ?? 0;
+              return Card(
+                margin: const EdgeInsets.symmetric(vertical: 6),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  title: Text(
+                    _previewTitle(notification),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    _previewText(notification),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Text(
+                    _timeOnly(context, timestamp),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => NotificationDetailsScreen(
+                          notifications: sorted,
+                          initialIndex: index,
+                          appName: group.appName,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.groups.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('App Notifications')),
+        body: _FuturisticBackground(
+          child: Center(
+            child: Card(
+              margin: const EdgeInsets.symmetric(horizontal: 20),
+              child: const Padding(
+                padding: EdgeInsets.all(14),
+                child: Text('No app notifications available.'),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final currentGroup = widget.groups[_currentIndex];
+    final canGoPrevious = _currentIndex > 0;
+    final canGoNext = _currentIndex < widget.groups.length - 1;
+
     return Scaffold(
-      appBar: AppBar(title: Text(appName)),
+      appBar: AppBar(title: Text(currentGroup.appName)),
       body: _FuturisticBackground(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        packageName,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppPalette.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          Chip(
-                            avatar: const Icon(
-                              Icons.inventory_2_outlined,
-                              size: 16,
-                            ),
-                            label: Text('Count: ${sorted.length}'),
-                          ),
-                          if (latestTimestamp > 0)
-                            Chip(
-                              avatar: const Icon(Icons.bolt_rounded, size: 16),
-                              label: Text(
-                                'Latest: ${_fullTimestamp(context, latestTimestamp)}',
-                              ),
-                            ),
-                          if (oldestTimestamp > 0)
-                            Chip(
-                              avatar: const Icon(
-                                Icons.history_rounded,
-                                size: 16,
-                              ),
-                              label: Text(
-                                'Oldest: ${_fullTimestamp(context, oldestTimestamp)}',
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+            Expanded(
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: widget.groups.length,
+                onPageChanged: (index) {
+                  setState(() {
+                    _currentIndex = index;
+                  });
+                },
+                itemBuilder: (context, index) {
+                  return _appPage(context, widget.groups[index]);
+                },
               ),
             ),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
-                itemCount: sorted.length,
-                itemBuilder: (context, index) {
-                  final n = sorted[index];
-                  final timestamp = n['timestamp'] as int? ?? 0;
-                  return Card(
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      title: Text(
-                        _previewTitle(n),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        _previewText(n),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Text(
-                        _timeOnly(context, timestamp),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => NotificationDetailsScreen(
-                              notification: Map<String, dynamic>.from(n),
-                              appName: appName,
-                            ),
-                          ),
-                        );
-                      },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: canGoPrevious
+                          ? () => _goTo(_currentIndex - 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      label: const Text('Previous App'),
                     ),
-                  );
-                },
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: canGoNext
+                          ? () => _goTo(_currentIndex + 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      label: const Text('Next App'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1131,15 +1281,75 @@ class AppNotificationsScreen extends StatelessWidget {
   }
 }
 
-class NotificationDetailsScreen extends StatelessWidget {
-  const NotificationDetailsScreen({
+class NotificationDetailsScreen extends StatefulWidget {
+  NotificationDetailsScreen({
     super.key,
-    required this.notification,
-    required this.appName,
-  });
+    List<Map<String, dynamic>>? notifications,
+    int? initialIndex,
+    String? appName,
+    Map<String, dynamic>? notification,
+  }) : notifications =
+           notifications ??
+           (notification == null
+               ? const []
+               : <Map<String, dynamic>>[
+                   Map<String, dynamic>.from(notification),
+                 ]),
+       initialIndex = initialIndex ?? 0,
+       appName = _resolvedAppName(appName, notification);
 
-  final Map<String, dynamic> notification;
+  final List<Map<String, dynamic>> notifications;
+  final int initialIndex;
   final String appName;
+
+  static String _resolvedAppName(
+    String? appName,
+    Map<String, dynamic>? notification,
+  ) {
+    final named = (appName ?? '').trim();
+    if (named.isNotEmpty) {
+      return named;
+    }
+    final fromNotification = '${notification?['appName'] ?? ''}'.trim();
+    if (fromNotification.isNotEmpty) {
+      return fromNotification;
+    }
+    return 'Unknown app';
+  }
+
+  @override
+  State<NotificationDetailsScreen> createState() =>
+      _NotificationDetailsScreenState();
+}
+
+class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.notifications.isEmpty) {
+      _currentIndex = 0;
+      _pageController = PageController();
+      return;
+    }
+    final maxIndex = widget.notifications.length - 1;
+    if (widget.initialIndex < 0) {
+      _currentIndex = 0;
+    } else if (widget.initialIndex > maxIndex) {
+      _currentIndex = maxIndex;
+    } else {
+      _currentIndex = widget.initialIndex;
+    }
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
   String _fullTimestamp(BuildContext context, int timestamp) {
     final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
@@ -1151,7 +1361,23 @@ class NotificationDetailsScreen extends StatelessWidget {
     return '$datePart, $timePart';
   }
 
-  Widget _detailBlock(BuildContext context, String label, Widget child) {
+  void _goTo(int index) {
+    if (index < 0 || index >= widget.notifications.length) {
+      return;
+    }
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Widget _detailBlock(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required Widget child,
+  }) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -1159,11 +1385,21 @@ class NotificationDetailsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              label,
-              style: Theme.of(
-                context,
-              ).textTheme.labelLarge?.copyWith(color: AppPalette.accent),
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             child,
@@ -1173,47 +1409,136 @@ class NotificationDetailsScreen extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _overviewCard(
+    BuildContext context,
+    Map<String, dynamic> notification,
+  ) {
+    final timestamp = notification['timestamp'] as int? ?? 0;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            Chip(
+              avatar: const Icon(Icons.apps_rounded, size: 16),
+              label: Text(widget.appName),
+            ),
+            Chip(
+              avatar: const Icon(Icons.event_rounded, size: 16),
+              label: Text(_fullTimestamp(context, timestamp)),
+            ),
+            Chip(
+              avatar: const Icon(Icons.swap_horiz_rounded, size: 16),
+              label: Text(
+                '${_currentIndex + 1} of ${widget.notifications.length}',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pageContent(BuildContext context, Map<String, dynamic> notification) {
     final title = '${notification['title'] ?? ''}'.trim();
     final text = '${notification['text'] ?? ''}'.trim();
-    final timestamp = notification['timestamp'] as int? ?? 0;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      children: [
+        _overviewCard(context, notification),
+        _detailBlock(
+          context,
+          icon: Icons.title_rounded,
+          label: 'Title',
+          child: SelectableText(
+            title.isEmpty ? '(No title)' : title,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        _detailBlock(
+          context,
+          icon: Icons.message_rounded,
+          label: 'Message',
+          child: SelectableText(
+            text.isEmpty ? 'No message preview' : text,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyLarge?.copyWith(height: 1.45),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.notifications.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Notification Details')),
+        body: _FuturisticBackground(
+          child: Center(
+            child: Card(
+              margin: const EdgeInsets.symmetric(horizontal: 20),
+              child: const Padding(
+                padding: EdgeInsets.all(14),
+                child: Text('No notification details available.'),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final canGoPrevious = _currentIndex > 0;
+    final canGoNext = _currentIndex < widget.notifications.length - 1;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Notification Details')),
       body: _FuturisticBackground(
-        child: ListView(
-          padding: const EdgeInsets.all(12),
+        child: Column(
           children: [
-            _detailBlock(
-              context,
-              'App',
-              Text(appName, style: Theme.of(context).textTheme.titleMedium),
-            ),
-            _detailBlock(
-              context,
-              'Received At',
-              Text(
-                _fullTimestamp(context, timestamp),
-                style: Theme.of(context).textTheme.bodyLarge,
+            Expanded(
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: widget.notifications.length,
+                onPageChanged: (index) {
+                  setState(() {
+                    _currentIndex = index;
+                  });
+                },
+                itemBuilder: (context, index) {
+                  return _pageContent(context, widget.notifications[index]);
+                },
               ),
             ),
-            _detailBlock(
-              context,
-              'Title',
-              SelectableText(
-                title.isEmpty ? '(No title)' : title,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            _detailBlock(
-              context,
-              'Message',
-              SelectableText(
-                text.isEmpty ? 'No message preview' : text,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyLarge?.copyWith(height: 1.45),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: canGoPrevious
+                          ? () => _goTo(_currentIndex - 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      label: const Text('Previous'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: canGoNext
+                          ? () => _goTo(_currentIndex + 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      label: const Text('Next'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
