@@ -40,6 +40,10 @@ class NotificationListener : NotificationListenerService() {
         ).firstOrNull { it.isNotBlank() } ?: appName
         val text = extractText(extras, sbn.notification)
         val timestamp = sbn.postTime
+        if (shouldSkipNotification(sbn, text)) {
+            Log.d("NotificationListener", "Skipped synthetic/group summary notification: ${sbn.key}")
+            return
+        }
 
         Log.d("NotificationListener", "Notification from $packageName: $title - $text")
 
@@ -103,5 +107,25 @@ class NotificationListener : NotificationListenerService() {
         } catch (_: Exception) {
             packageName
         }
+    }
+
+    private fun shouldSkipNotification(sbn: StatusBarNotification, text: String): Boolean {
+        val notification = sbn.notification
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        if (isGroupSummary) {
+            return true
+        }
+
+        val key = sbn.key.orEmpty()
+        // OEMs can emit synthetic aggregate entries that mirror real notifications.
+        if (key.contains("|g:")) {
+            return true
+        }
+
+        // Defensive: skip empty synthetic rows.
+        if (text.isBlank() && key.contains("Aggregate_", ignoreCase = true)) {
+            return true
+        }
+        return false
     }
 }

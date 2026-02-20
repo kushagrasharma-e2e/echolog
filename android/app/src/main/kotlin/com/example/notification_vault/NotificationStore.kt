@@ -2,6 +2,7 @@ package com.example.notification_vault
 
 import android.content.Context
 import android.util.Log
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -10,13 +11,14 @@ object NotificationStore {
     private const val KEY_NOTIFICATIONS = "notifications"
     private const val MAX_NOTIFICATIONS = 500
     private const val DUPLICATE_SCAN_LIMIT = 80
+    private const val SAME_CONTENT_WINDOW_MS = 1500L
     private const val TAG = "NotificationStore"
 
     fun save(context: Context, data: Map<String, Any>): Boolean {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val current = readArray(prefs.getString(KEY_NOTIFICATIONS, null))
-            if (isDuplicateByTimestamp(current, data)) {
+            if (isDuplicate(current, data)) {
                 Log.d(TAG, "Skipped duplicate notification")
                 return false
             }
@@ -50,7 +52,7 @@ object NotificationStore {
 
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
-                if (isDuplicateByTimestamp(deduped, obj)) {
+                if (isDuplicate(deduped, obj)) {
                     continue
                 }
                 deduped.put(obj)
@@ -91,8 +93,11 @@ object NotificationStore {
         }
     }
 
-    private fun isDuplicateByTimestamp(current: JSONArray, data: Map<String, Any>): Boolean {
+    private fun isDuplicate(current: JSONArray, data: Map<String, Any>): Boolean {
         val packageName = (data["package"] as? String).orEmpty()
+        val notificationKey = (data["notificationKey"] as? String).orEmpty()
+        val title = (data["title"] as? String).orEmpty()
+        val text = (data["text"] as? String).orEmpty()
         val timestamp = (data["timestamp"] as? Number)?.toLong() ?: System.currentTimeMillis()
 
         val maxIndex = minOf(current.length(), DUPLICATE_SCAN_LIMIT)
@@ -103,19 +108,56 @@ object NotificationStore {
                 continue
             }
 
+            val existingKey = obj.optString("notificationKey", "")
             val existingTs = obj.optLong("timestamp", 0L)
-            if (existingTs == timestamp && existingTs > 0L) {
+            val existingTitle = obj.optString("title", "")
+            val existingText = obj.optString("text", "")
+            val sameKey = notificationKey.isNotBlank() && existingKey == notificationKey
+            if (sameKey) {
+                // Messaging apps can reuse notification keys while content changes.
+                // Skip only if payload is actually equivalent.
+                val isSamePayload =
+                    existingTitle == title &&
+                        existingText == text &&
+                        existingTs > 0L &&
+                        timestamp > 0L &&
+                        abs(existingTs - timestamp) <= SAME_CONTENT_WINDOW_MS
+                if (isSamePayload) {
+                    return true
+                }
+                continue
+            }
+
+            val isSameTimestampPayload =
+                existingTs == timestamp &&
+                    existingTs > 0L &&
+                    existingTitle == title &&
+                    existingText == text
+            if (isSameTimestampPayload) {
+                return true
+            }
+
+            val isNearDuplicateContent =
+                existingTitle == title &&
+                    existingText == text &&
+                    existingTs > 0L &&
+                    timestamp > 0L &&
+                    abs(existingTs - timestamp) <= SAME_CONTENT_WINDOW_MS
+            if (isNearDuplicateContent) {
                 return true
             }
         }
         return false
     }
 
-    private fun isDuplicateByTimestamp(current: JSONArray, incoming: JSONObject): Boolean {
+    private fun isDuplicate(current: JSONArray, incoming: JSONObject): Boolean {
         val incomingData = mapOf(
             "package" to incoming.optString("package", ""),
+            "notificationKey" to incoming.optString("notificationKey", ""),
+            "title" to incoming.optString("title", ""),
+            "text" to incoming.optString("text", ""),
             "timestamp" to incoming.optLong("timestamp", System.currentTimeMillis()),
         )
-        return isDuplicateByTimestamp(current, incomingData)
+        return isDuplicate(current, incomingData)
     }
 }
