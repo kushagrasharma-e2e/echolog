@@ -2,11 +2,17 @@ package com.example.notification_vault
 
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -66,6 +72,15 @@ class MainActivity : FlutterActivity() {
                     "clearSavedNotifications" -> {
                         NotificationStore.clear(this)
                         result.success(null)
+                    }
+
+                    "getAppIconBytes" -> {
+                        val packageName = call.argument<String>("packageName")
+                        if (packageName.isNullOrBlank()) {
+                            result.success(null)
+                        } else {
+                            result.success(getAppIconBytes(packageName))
+                        }
                     }
 
                     else -> result.notImplemented()
@@ -181,6 +196,71 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to open intent $prepared", e)
             }
+        }
+    }
+
+    private fun getAppIconBytes(targetPackage: String): ByteArray? {
+        return try {
+            val iconDrawable = resolveAppIcon(targetPackage) ?: return null
+            val bitmap = drawableToBitmap(iconDrawable) ?: return null
+            ByteArrayOutputStream().use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                stream.toByteArray()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load app icon for $targetPackage", e)
+            null
+        }
+    }
+
+    private fun resolveAppIcon(targetPackage: String): Drawable? {
+        val pm = packageManager
+        try {
+            return pm.getApplicationIcon(targetPackage)
+        } catch (e: Exception) {
+            Log.d(TAG, "Application icon lookup failed for $targetPackage", e)
+        }
+
+        try {
+            val appInfo = pm.getApplicationInfo(targetPackage, PackageManager.GET_META_DATA)
+            return appInfo.loadIcon(pm)
+        } catch (e: Exception) {
+            Log.d(TAG, "ApplicationInfo icon lookup failed for $targetPackage", e)
+        }
+
+        try {
+            val launchIntent = pm.getLaunchIntentForPackage(targetPackage)
+            val component = launchIntent?.component
+            if (component != null) {
+                return pm.getActivityIcon(component)
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Launcher activity icon lookup failed for $targetPackage", e)
+        }
+        return null
+    }
+
+    private fun drawableToBitmap(drawable: Drawable): Bitmap? {
+        val targetSize = 128
+        if (drawable is BitmapDrawable) {
+            drawable.bitmap?.let { bitmap ->
+                if (!bitmap.isRecycled) {
+                    return Bitmap.createScaledBitmap(bitmap, targetSize, targetSize, true)
+                }
+            }
+        }
+
+        val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else targetSize
+        val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else targetSize
+        val bitmap =
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return if (bitmap.width == targetSize && bitmap.height == targetSize) {
+            bitmap
+        } else {
+            Bitmap.createScaledBitmap(bitmap, targetSize, targetSize, true)
         }
     }
 }

@@ -7,21 +7,360 @@ void main() {
   runApp(const NotificationVaultApp());
 }
 
-class NotificationVaultApp extends StatelessWidget {
+class AppPalette {
+  static const Color backgroundTop = Color(0xFF03060A);
+  static const Color backgroundBottom = Color(0xFF080C13);
+  static const Color lightBackgroundTop = Color(0xFFEAF4FF);
+  static const Color lightBackgroundBottom = Color(0xFFD7E8FF);
+  static const Color surface = Color(0xFF0F1620);
+  static const Color surfaceSoft = Color(0xFF131D2A);
+  static const Color lightSurface = Color(0xFFF5FAFF);
+  static const Color lightSurfaceSoft = Color(0xFFE8F1FC);
+  static const Color stroke = Color(0xFF223246);
+  static const Color lightStroke = Color(0xFFBDD1E6);
+  static const Color textHigh = Color(0xFFE8F6FF);
+  static const Color textMuted = Color(0xFF9FB2C9);
+  static const Color accent = Color(0xFF29D8FF);
+  static const Color accentAlt = Color(0xFF5DF7C2);
+  static const Color warning = Color(0xFFFFCA57);
+}
+
+class NotificationVaultApp extends StatefulWidget {
   const NotificationVaultApp({super.key});
+
+  @override
+  State<NotificationVaultApp> createState() => _NotificationVaultAppState();
+}
+
+class _NotificationVaultAppState extends State<NotificationVaultApp> {
+  ThemeMode _themeMode = ThemeMode.dark;
+
+  void _toggleThemeMode() {
+    setState(() {
+      _themeMode = _themeMode == ThemeMode.dark
+          ? ThemeMode.light
+          : ThemeMode.dark;
+    });
+  }
+
+  ThemeData _buildDarkTheme() {
+    final base = ThemeData.dark(useMaterial3: true);
+
+    return base.copyWith(
+      colorScheme: const ColorScheme.dark(
+        primary: AppPalette.accent,
+        secondary: AppPalette.accentAlt,
+        surface: AppPalette.surface,
+        onSurface: AppPalette.textHigh,
+        onPrimary: Color(0xFF00202A),
+      ),
+      scaffoldBackgroundColor: AppPalette.backgroundTop,
+      textTheme: base.textTheme
+          .apply(
+            fontFamily: 'monospace',
+            bodyColor: AppPalette.textHigh,
+            displayColor: AppPalette.textHigh,
+          )
+          .copyWith(
+            titleLarge: base.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+            titleMedium: base.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.45,
+            ),
+            bodyMedium: base.textTheme.bodyMedium?.copyWith(
+              color: AppPalette.textMuted,
+            ),
+            labelLarge: base.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.7,
+            ),
+          ),
+      appBarTheme: const AppBarTheme(
+        elevation: 0,
+        centerTitle: false,
+        backgroundColor: Colors.transparent,
+        foregroundColor: AppPalette.textHigh,
+        surfaceTintColor: Colors.transparent,
+      ),
+      cardTheme: CardThemeData(
+        color: AppPalette.surface.withValues(alpha: 0.9),
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppPalette.stroke, width: 1),
+        ),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: AppPalette.surfaceSoft,
+        selectedColor: AppPalette.surfaceSoft,
+        side: const BorderSide(color: AppPalette.stroke),
+        labelStyle: const TextStyle(
+          color: AppPalette.textHigh,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppPalette.stroke,
+        thickness: 1,
+      ),
+      iconTheme: const IconThemeData(color: AppPalette.textMuted),
+      listTileTheme: const ListTileThemeData(iconColor: AppPalette.textMuted),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          foregroundColor: AppPalette.textHigh,
+          backgroundColor: AppPalette.surfaceSoft,
+          side: const BorderSide(color: AppPalette.stroke),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          foregroundColor: const Color(0xFF001821),
+          backgroundColor: AppPalette.accent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppPalette.textHigh,
+          side: const BorderSide(color: AppPalette.stroke),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        ),
+      ),
+    );
+  }
+
+  ThemeData _buildLightTheme() {
+    final base = ThemeData.light(useMaterial3: true);
+    return base.copyWith(
+      colorScheme: const ColorScheme.light(
+        primary: Color(0xFF006D92),
+        secondary: Color(0xFF0A8F70),
+        surface: AppPalette.lightSurface,
+        onSurface: Color(0xFF10263A),
+      ),
+      scaffoldBackgroundColor: AppPalette.lightBackgroundTop,
+      textTheme: base.textTheme
+          .apply(
+            fontFamily: 'monospace',
+            bodyColor: const Color(0xFF10263A),
+            displayColor: const Color(0xFF10263A),
+          )
+          .copyWith(
+            titleLarge: base.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.8,
+            ),
+            titleMedium: base.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.45,
+            ),
+            bodyMedium: base.textTheme.bodyMedium?.copyWith(
+              color: const Color(0xFF4A6580),
+            ),
+            labelLarge: base.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.7,
+            ),
+          ),
+      appBarTheme: const AppBarTheme(
+        elevation: 0,
+        centerTitle: false,
+        backgroundColor: Colors.transparent,
+        foregroundColor: Color(0xFF10263A),
+        surfaceTintColor: Colors.transparent,
+      ),
+      cardTheme: CardThemeData(
+        color: AppPalette.lightSurface.withValues(alpha: 0.92),
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppPalette.lightStroke, width: 1),
+        ),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: AppPalette.lightSurfaceSoft,
+        selectedColor: AppPalette.lightSurfaceSoft,
+        side: const BorderSide(color: AppPalette.lightStroke),
+        labelStyle: const TextStyle(
+          color: Color(0xFF15344F),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppPalette.lightStroke,
+        thickness: 1,
+      ),
+      iconTheme: const IconThemeData(color: Color(0xFF4A6580)),
+      listTileTheme: const ListTileThemeData(iconColor: Color(0xFF4A6580)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          foregroundColor: const Color(0xFF10263A),
+          backgroundColor: AppPalette.lightSurfaceSoft,
+          side: const BorderSide(color: AppPalette.lightStroke),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          foregroundColor: Colors.white,
+          backgroundColor: const Color(0xFF007CA6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xFF10263A),
+          side: const BorderSide(color: AppPalette.lightStroke),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Notification Vault',
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue),
-      home: const NotificationListScreen(),
+      debugShowCheckedModeBanner: false,
+      themeMode: _themeMode,
+      theme: _buildLightTheme(),
+      darkTheme: _buildDarkTheme(),
+      home: NotificationListScreen(
+        isDarkMode: _themeMode == ThemeMode.dark,
+        onToggleThemeMode: _toggleThemeMode,
+      ),
+    );
+  }
+}
+
+class _FuturisticBackground extends StatelessWidget {
+  const _FuturisticBackground({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final top = isDark
+        ? AppPalette.backgroundTop
+        : AppPalette.lightBackgroundTop;
+    final bottom = isDark
+        ? AppPalette.backgroundBottom
+        : AppPalette.lightBackgroundBottom;
+    final orbA = isDark ? AppPalette.accent : const Color(0xFF3BA8FF);
+    final orbB = isDark ? AppPalette.accentAlt : const Color(0xFF7BD8B8);
+    final overlayTop = isDark
+        ? const Color(0x22000000)
+        : const Color(0x44FFFFFF);
+    final overlayBottom = isDark
+        ? const Color(0x77000000)
+        : const Color(0x11FFFFFF);
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [top, bottom],
+            ),
+          ),
+        ),
+        Positioned(
+          top: -150,
+          right: -110,
+          child: _GlowOrb(size: 320, color: orbA),
+        ),
+        Positioned(
+          top: 220,
+          left: -100,
+          child: _GlowOrb(size: 220, color: orbB),
+        ),
+        Positioned(
+          bottom: -200,
+          left: -120,
+          child: _GlowOrb(size: 360, color: orbA),
+        ),
+        Positioned(
+          bottom: -170,
+          right: -110,
+          child: _GlowOrb(size: 300, color: orbB),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [overlayTop, overlayBottom],
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _GlowOrb extends StatelessWidget {
+  const _GlowOrb({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [color.withValues(alpha: 0.3), color.withValues(alpha: 0)],
+          ),
+        ),
+      ),
     );
   }
 }
 
 class NotificationListScreen extends StatefulWidget {
-  const NotificationListScreen({super.key});
+  const NotificationListScreen({
+    super.key,
+    required this.isDarkMode,
+    required this.onToggleThemeMode,
+  });
+
+  final bool isDarkMode;
+  final VoidCallback onToggleThemeMode;
 
   @override
   State<NotificationListScreen> createState() => _NotificationListScreenState();
@@ -30,13 +369,16 @@ class NotificationListScreen extends StatefulWidget {
 class _NotificationListScreenState extends State<NotificationListScreen>
     with WidgetsBindingObserver {
   static const _platform = MethodChannel('notification_vault/settings');
+  static const _eventChannel = EventChannel('notification_vault/notifications');
+
   bool _hasPermission = false;
   bool _isListenerConnected = false;
   bool _isLoading = true;
-  static const _eventChannel = EventChannel('notification_vault/notifications');
-
   final List<Map<String, dynamic>> _notifications = [];
-  final Set<String> _expandedApps = <String>{};
+  final Map<String, Uint8List?> _appIconCache = {};
+  final Set<String> _iconFetchInFlight = <String>{};
+  final Map<String, DateTime> _iconLoadFailures = {};
+  static const Duration _iconRetryDelay = Duration(seconds: 20);
   StreamSubscription? _subscription;
 
   @override
@@ -54,11 +396,11 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     _checkPermission();
     _loadSavedNotifications();
 
-    // Subscribe to Android EventChannel with error handling.
     _subscription = _eventChannel.receiveBroadcastStream().listen(
       (event) {
         debugPrint('EventChannel received: $event');
         final data = _normalizeNotification(event);
+        _ensureAppIcon(_packageName(data));
         setState(() {
           _isListenerConnected = true;
           _notifications.insert(0, data);
@@ -108,7 +450,6 @@ class _NotificationListScreenState extends State<NotificationListScreen>
             ) ??
             false;
       }
-      debugPrint('Permission check result: $enabled');
       if (!mounted) return;
       setState(() {
         _hasPermission = enabled;
@@ -160,6 +501,9 @@ class _NotificationListScreenState extends State<NotificationListScreen>
           ..addAll(loaded);
         _isLoading = false;
       });
+      for (final notification in loaded) {
+        _ensureAppIcon(_packageName(notification));
+      }
     } catch (e) {
       debugPrint('Failed to load notifications: $e');
       if (!mounted) return;
@@ -173,7 +517,6 @@ class _NotificationListScreenState extends State<NotificationListScreen>
       if (!mounted) return;
       setState(() {
         _notifications.clear();
-        _expandedApps.clear();
       });
     } catch (e) {
       debugPrint('Failed to clear notifications: $e');
@@ -182,25 +525,13 @@ class _NotificationListScreenState extends State<NotificationListScreen>
 
   String _appName(Map<String, dynamic> notification) {
     final app = '${notification['appName'] ?? ''}'.trim();
-    final pkg = '${notification['package'] ?? ''}'.trim();
     if (app.isNotEmpty) return app;
-    if (pkg.isNotEmpty) return pkg;
     return 'Unknown app';
   }
 
   String _packageName(Map<String, dynamic> notification) {
     final pkg = '${notification['package'] ?? ''}'.trim();
     return pkg.isEmpty ? 'unknown.package' : pkg;
-  }
-
-  String _previewTitle(Map<String, dynamic> notification) {
-    final title = '${notification['title'] ?? ''}'.trim();
-    return title.isEmpty ? '(No title)' : title;
-  }
-
-  String _previewText(Map<String, dynamic> notification) {
-    final text = '${notification['text'] ?? ''}'.trim();
-    return text.isEmpty ? 'No message preview' : text;
   }
 
   String _formattedTime(BuildContext context, int timestamp) {
@@ -214,13 +545,55 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     return String.fromCharCode(trimmed.runes.first).toUpperCase();
   }
 
-  void _openNotificationDetails(Map<String, dynamic> notification) {
+  Future<void> _ensureAppIcon(String packageName) async {
+    if (packageName.isEmpty) return;
+    if ((_appIconCache[packageName]?.isNotEmpty ?? false)) return;
+    if (_iconFetchInFlight.contains(packageName)) return;
+    final failedAt = _iconLoadFailures[packageName];
+    if (failedAt != null &&
+        DateTime.now().difference(failedAt) < _iconRetryDelay) {
+      return;
+    }
+
+    _iconFetchInFlight.add(packageName);
+    try {
+      final bytes = await _platform.invokeMethod<Uint8List>(
+        'getAppIconBytes',
+        <String, dynamic>{'packageName': packageName},
+      );
+      if (!mounted) return;
+      setState(() {
+        if (bytes != null && bytes.isNotEmpty) {
+          _appIconCache[packageName] = bytes;
+          _iconLoadFailures.remove(packageName);
+        } else {
+          _iconLoadFailures[packageName] = DateTime.now();
+        }
+      });
+    } catch (e) {
+      debugPrint('Failed to get app icon for $packageName: $e');
+      if (!mounted) return;
+      setState(() {
+        _iconLoadFailures[packageName] = DateTime.now();
+      });
+    } finally {
+      _iconFetchInFlight.remove(packageName);
+    }
+  }
+
+  void _primeIconLoads(List<_AppNotificationGroup> groups) {
+    for (final group in groups) {
+      _ensureAppIcon(group.packageName);
+    }
+  }
+
+  void _openAppFolder(_AppNotificationGroup group) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => NotificationDetailsScreen(
-          notification: Map<String, dynamic>.from(notification),
-          appName: _appName(notification),
-          packageName: _packageName(notification),
+        builder: (_) => AppNotificationsScreen(
+          appName: group.appName,
+          packageName: group.packageName,
+          notifications: List<Map<String, dynamic>>.from(group.notifications),
         ),
       ),
     );
@@ -253,35 +626,124 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     return groups;
   }
 
+  Widget _appAvatar(String appName, String packageName) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final iconBytes = _appIconCache[packageName];
+    final hasIcon = iconBytes != null && iconBytes.isNotEmpty;
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF10303C), Color(0xFF0F1C30)]
+              : const [Color(0xFFE8F3FF), Color(0xFFD8EAFE)],
+        ),
+        border: Border.all(
+          color: isDark ? AppPalette.stroke : AppPalette.lightStroke,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: hasIcon
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.memory(
+                iconBytes,
+                width: 30,
+                height: 30,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.high,
+              ),
+            )
+          : Text(
+              _appInitial(appName),
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF118DB8),
+                letterSpacing: 0.8,
+              ),
+            ),
+    );
+  }
+
+  Widget _overviewCard(List<_AppNotificationGroup> groups) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            Chip(
+              avatar: const Icon(Icons.apps_rounded, size: 16),
+              label: Text('Apps: ${groups.length}'),
+            ),
+            Chip(
+              avatar: const Icon(Icons.notifications_active, size: 16),
+              label: Text('Captured: ${_notifications.length}'),
+            ),
+            Chip(
+              avatar: Icon(
+                _isListenerConnected
+                    ? Icons.link_rounded
+                    : Icons.link_off_rounded,
+                size: 16,
+              ),
+              label: Text(
+                _isListenerConnected ? 'Listener: Active' : 'Listener: Idle',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _listenerWarningCard() {
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      color: Colors.amber.shade50,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Notification access is enabled, but listener is not connected yet.',
-              style: TextStyle(fontWeight: FontWeight.w700),
+            Row(
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: AppPalette.warning,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Listener access is granted, but service is not connected.',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: AppPalette.warning,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             const Text(
-              'On MIUI/HyperOS, enable Auto-start and allow unrestricted battery usage for this app.',
+              'On MIUI/HyperOS, enable Auto-start and set battery mode to unrestricted for this app.',
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 OutlinedButton(
                   onPressed: _openAutoStartSettings,
-                  child: const Text('Open Auto-start'),
+                  child: const Text('Auto-start'),
                 ),
                 OutlinedButton(
                   onPressed: _openBatteryOptimizationSettings,
-                  child: const Text('Battery Settings'),
+                  child: const Text('Battery'),
                 ),
                 FilledButton(
                   onPressed: _requestListenerRebind,
@@ -295,146 +757,208 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     );
   }
 
+  Widget _noNotificationsState() {
+    return Center(
+      child: Card(
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(
+                Icons.space_dashboard_rounded,
+                size: 56,
+                color: AppPalette.accent,
+              ),
+              SizedBox(height: 10),
+              Text(
+                'No notifications captured yet.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              SizedBox(height: 6),
+              Text(
+                'Send any notification to this device and it will appear here.',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _permissionState() {
+    return Center(
+      child: Card(
+        margin: const EdgeInsets.symmetric(horizontal: 18),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.shield_outlined,
+                size: 52,
+                color: AppPalette.accent,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Grant notification access',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Enable access to start capturing notifications into your vault.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () async {
+                  await _platform.invokeMethod('openNotificationAccess');
+                },
+                icon: const Icon(Icons.settings_suggest_rounded),
+                label: const Text('Open Access Settings'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups = _groupedNotifications();
-    final Widget notificationContent = _notifications.isEmpty
-        ? Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: const [
-                Icon(Icons.inbox, size: 64, color: Colors.grey),
-                SizedBox(height: 12),
-                Text(
-                  'No notifications captured yet.\nSend a notification to test.',
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          )
-        : ListView.builder(
-            itemCount: groups.length,
-            itemBuilder: (context, index) {
-              final group = groups[index];
-              final packageName = group.packageName;
-              final appName = group.appName;
-              final count = group.notifications.length;
-              final isExpanded = _expandedApps.contains(packageName);
+    _primeIconLoads(groups);
 
-              return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: ExpansionTile(
-                    key: PageStorageKey<String>('app-folder-$packageName'),
-                    initiallyExpanded: isExpanded,
-                    onExpansionChanged: (expanded) {
-                      setState(() {
-                        if (expanded) {
-                          _expandedApps.add(packageName);
-                        } else {
-                          _expandedApps.remove(packageName);
-                        }
-                      });
-                    },
-                    leading: CircleAvatar(
-                      radius: 20,
-                      child: Text(_appInitial(appName)),
+    final Widget content = _hasPermission
+        ? _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _notifications.isEmpty
+              ? _noNotificationsState()
+              : Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+                      child: _overviewCard(groups),
                     ),
-                    title: Text(
-                      appName,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    subtitle: Text(
-                      '$count notification${count == 1 ? '' : 's'}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    children: [
-                      for (final n in group.notifications)
-                        ListTile(
-                          dense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 2,
-                          ),
-                          onTap: () => _openNotificationDetails(n),
-                          title: Text(
-                            _previewTitle(n),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            _previewText(n),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: Text(
-                            _formattedTime(context, n['timestamp'] as int),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.android,
-                              size: 14,
-                              color: Colors.grey,
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: groups.length,
+                        itemBuilder: (context, index) {
+                          final group = groups[index];
+                          final appName = group.appName;
+                          final packageName = group.packageName;
+                          final count = group.notifications.length;
+                          final latestTimestamp = group.latestTimestamp;
+
+                          return Card(
+                            margin: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
                             ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                packageName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: Colors.grey.shade700),
+                            child: ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
                               ),
+                              leading: _appAvatar(appName, packageName),
+                              title: Text(appName),
+                              subtitle: Text(
+                                '$count notification${count == 1 ? '' : 's'} • latest ${_formattedTime(context, latestTimestamp)}',
+                                maxLines: 2,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(999),
+                                      color:
+                                          Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? AppPalette.surfaceSoft
+                                          : AppPalette.lightSurfaceSoft,
+                                      border: Border.all(
+                                        color:
+                                            Theme.of(context).brightness ==
+                                                Brightness.dark
+                                            ? AppPalette.stroke
+                                            : AppPalette.lightStroke,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '$count',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.primary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Icon(Icons.chevron_right_rounded),
+                                ],
+                              ),
+                              onTap: () => _openAppFolder(group),
                             ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
+                    ),
+                  ],
+                )
+        : _permissionState();
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Notification Vault'),
+        title: Row(
+          children: [
+            Icon(
+              Icons.hub_rounded,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            const Text('Notification Vault'),
+          ],
+        ),
         actions: [
           IconButton(
+            onPressed: widget.onToggleThemeMode,
+            icon: Icon(
+              widget.isDarkMode
+                  ? Icons.light_mode_rounded
+                  : Icons.dark_mode_rounded,
+            ),
+            tooltip: widget.isDarkMode
+                ? 'Switch to light mode'
+                : 'Switch to dark mode',
+          ),
+          IconButton(
             onPressed: _notifications.isEmpty ? null : _clearSavedNotifications,
-            icon: const Icon(Icons.delete_outline),
+            icon: const Icon(Icons.delete_outline_rounded),
             tooltip: 'Clear all notifications',
           ),
         ],
       ),
-      body: _hasPermission
-          ? _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : _isListenerConnected
-                ? notificationContent
-                : Column(
-                    children: [
-                      _listenerWarningCard(),
-                      Expanded(child: notificationContent),
-                    ],
-                  )
-          : Center(
-              child: ElevatedButton(
-                onPressed: () async {
-                  await _platform.invokeMethod('openNotificationAccess');
-                },
-                child: const Text('Enable Notification Access'),
-              ),
-            ),
+      body: _FuturisticBackground(
+        child: _hasPermission && !_isLoading && !_isListenerConnected
+            ? Column(
+                children: [
+                  _listenerWarningCard(),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+      ),
     );
   }
 }
@@ -453,17 +977,27 @@ class _AppNotificationGroup {
   final int latestTimestamp;
 }
 
-class NotificationDetailsScreen extends StatelessWidget {
-  const NotificationDetailsScreen({
+class AppNotificationsScreen extends StatelessWidget {
+  const AppNotificationsScreen({
     super.key,
-    required this.notification,
     required this.appName,
     required this.packageName,
+    required this.notifications,
   });
 
-  final Map<String, dynamic> notification;
   final String appName;
   final String packageName;
+  final List<Map<String, dynamic>> notifications;
+
+  String _previewTitle(Map<String, dynamic> notification) {
+    final title = '${notification['title'] ?? ''}'.trim();
+    return title.isEmpty ? '(No title)' : title;
+  }
+
+  String _previewText(Map<String, dynamic> notification) {
+    final text = '${notification['text'] ?? ''}'.trim();
+    return text.isEmpty ? 'No message preview' : text;
+  }
 
   String _fullTimestamp(BuildContext context, int timestamp) {
     final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
@@ -475,20 +1009,167 @@ class NotificationDetailsScreen extends StatelessWidget {
     return '$datePart, $timePart';
   }
 
-  Widget _section(BuildContext context, String label, Widget child) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: Theme.of(context).colorScheme.primary,
-          ),
+  String _timeOnly(BuildContext context, int timestamp) {
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
+    return TimeOfDay.fromDateTime(date).format(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = List<Map<String, dynamic>>.from(
+      notifications,
+    )..sort((a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int));
+    final latestTimestamp = sorted.isEmpty
+        ? 0
+        : sorted.first['timestamp'] as int;
+    final oldestTimestamp = sorted.isEmpty
+        ? 0
+        : sorted.last['timestamp'] as int;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(appName)),
+      body: _FuturisticBackground(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        packageName,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppPalette.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          Chip(
+                            avatar: const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 16,
+                            ),
+                            label: Text('Count: ${sorted.length}'),
+                          ),
+                          if (latestTimestamp > 0)
+                            Chip(
+                              avatar: const Icon(Icons.bolt_rounded, size: 16),
+                              label: Text(
+                                'Latest: ${_fullTimestamp(context, latestTimestamp)}',
+                              ),
+                            ),
+                          if (oldestTimestamp > 0)
+                            Chip(
+                              avatar: const Icon(
+                                Icons.history_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                'Oldest: ${_fullTimestamp(context, oldestTimestamp)}',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
+                itemCount: sorted.length,
+                itemBuilder: (context, index) {
+                  final n = sorted[index];
+                  final timestamp = n['timestamp'] as int? ?? 0;
+                  return Card(
+                    margin: const EdgeInsets.symmetric(vertical: 6),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      title: Text(
+                        _previewTitle(n),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        _previewText(n),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Text(
+                        _timeOnly(context, timestamp),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => NotificationDetailsScreen(
+                              notification: Map<String, dynamic>.from(n),
+                              appName: appName,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 6),
-        child,
-      ],
+      ),
+    );
+  }
+}
+
+class NotificationDetailsScreen extends StatelessWidget {
+  const NotificationDetailsScreen({
+    super.key,
+    required this.notification,
+    required this.appName,
+  });
+
+  final Map<String, dynamic> notification;
+  final String appName;
+
+  String _fullTimestamp(BuildContext context, int timestamp) {
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
+    final localizations = MaterialLocalizations.of(context);
+    final datePart = localizations.formatFullDate(date);
+    final timePart = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+    );
+    return '$datePart, $timePart';
+  }
+
+  Widget _detailBlock(BuildContext context, String label, Widget child) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(color: AppPalette.accent),
+            ),
+            const SizedBox(height: 8),
+            child,
+          ],
+        ),
+      ),
     );
   }
 
@@ -500,53 +1181,43 @@ class NotificationDetailsScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Notification Details')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _section(
-            context,
-            'App',
-            Text(appName, style: Theme.of(context).textTheme.titleMedium),
-          ),
-          const SizedBox(height: 14),
-          _section(
-            context,
-            'Package',
-            SelectableText(
-              packageName,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
+      body: _FuturisticBackground(
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            _detailBlock(
+              context,
+              'App',
+              Text(appName, style: Theme.of(context).textTheme.titleMedium),
             ),
-          ),
-          const SizedBox(height: 14),
-          _section(
-            context,
-            'Received At',
-            Text(
-              _fullTimestamp(context, timestamp),
-              style: Theme.of(context).textTheme.bodyMedium,
+            _detailBlock(
+              context,
+              'Received At',
+              Text(
+                _fullTimestamp(context, timestamp),
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          _section(
-            context,
-            'Title',
-            SelectableText(
-              title.isEmpty ? '(No title)' : title,
-              style: Theme.of(context).textTheme.titleMedium,
+            _detailBlock(
+              context,
+              'Title',
+              SelectableText(
+                title.isEmpty ? '(No title)' : title,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          _section(
-            context,
-            'Message',
-            SelectableText(
-              text.isEmpty ? 'No message preview' : text,
-              style: Theme.of(context).textTheme.bodyLarge,
+            _detailBlock(
+              context,
+              'Message',
+              SelectableText(
+                text.isEmpty ? 'No message preview' : text,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyLarge?.copyWith(height: 1.45),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

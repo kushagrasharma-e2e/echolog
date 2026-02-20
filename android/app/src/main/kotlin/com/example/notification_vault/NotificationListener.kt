@@ -2,6 +2,8 @@ package com.example.notification_vault
 
 import android.app.Notification
 import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Parcelable
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
@@ -40,6 +42,12 @@ class NotificationListener : NotificationListenerService() {
         ).firstOrNull { it.isNotBlank() } ?: appName
         val text = extractText(extras, sbn.notification)
         val timestamp = sbn.postTime
+        Log.d(
+            "NotificationListener",
+            "Extracted lengths key=${sbn.key} selected=${text.length} text=${
+                extras.getCharSequence(Notification.EXTRA_TEXT)?.length ?: 0
+            } bigText=${extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.length ?: 0}",
+        )
         if (shouldSkipNotification(sbn, text)) {
             Log.d("NotificationListener", "Skipped synthetic/group summary notification: ${sbn.key}")
             return
@@ -77,26 +85,70 @@ class NotificationListener : NotificationListenerService() {
         Log.d("NotificationListener", "Notification removed from ${sbn.packageName}")
     }
 
-    private fun extractText(extras: android.os.Bundle, notification: Notification): String {
+    private fun extractText(extras: Bundle, notification: Notification): String {
+        val candidates = mutableListOf<String>()
+        candidates.addAll(extractMessagingStyleCandidates(extras))
+        candidates += extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        candidates += extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        candidates += extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString().orEmpty()
+        candidates += extractJoinedTextLines(extras)
+        candidates += notification.tickerText?.toString().orEmpty()
+
+        return candidates
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .maxByOrNull { scoreCandidate(it) }
+            .orEmpty()
+    }
+
+    private fun extractJoinedTextLines(extras: Bundle): String {
         val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-        if (!lines.isNullOrEmpty()) {
-            val last = lines.lastOrNull()?.toString()?.trim()
-            if (!last.isNullOrBlank()) {
-                return last
-            }
+        if (lines.isNullOrEmpty()) {
+            return ""
+        }
+        return lines
+            .mapNotNull { it?.toString()?.trim() }
+            .filter { it.isNotBlank() }
+            .joinToString(separator = "\n")
+    }
+
+    private fun extractMessagingStyleCandidates(extras: Bundle): List<String> {
+        val allMessages = mutableListOf<String>()
+        allMessages.addAll(extractTextsFromParcelableArray(extras, Notification.EXTRA_MESSAGES))
+        allMessages.addAll(extractTextsFromParcelableArray(extras, Notification.EXTRA_HISTORIC_MESSAGES))
+
+        if (allMessages.isEmpty()) {
+            return emptyList()
         }
 
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
-        if (!text.isNullOrBlank()) {
-            return text
-        }
+        val newest = allMessages.last()
+        val joined = allMessages.joinToString(separator = "\n")
+        return listOf(newest, joined)
+    }
 
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
-        if (!bigText.isNullOrBlank()) {
-            return bigText
-        }
+    private fun extractTextsFromParcelableArray(extras: Bundle, key: String): List<String> {
+        val parcelables = extras.getParcelableArray(key) ?: return emptyList()
+        return parcelables
+            .mapNotNull { extractTextFromParcelable(it).takeIf(String::isNotBlank) }
+    }
 
-        return notification.tickerText?.toString()?.trim().orEmpty()
+    private fun extractTextFromParcelable(parcelable: Parcelable?): String {
+        val bundle = parcelable as? Bundle ?: return ""
+        return bundle.getCharSequence("text")?.toString().orEmpty().trim()
+    }
+
+    private fun scoreCandidate(value: String): Int {
+        var score = value.length
+        if (value.contains('\n')) {
+            score += 32
+        }
+        if (value.contains("...") || value.contains('…')) {
+            score -= 120
+        }
+        if (value.startsWith("android.app.Notification$")) {
+            score -= 200
+        }
+        return score
     }
 
     private fun resolveAppName(packageName: String): String {
