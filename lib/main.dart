@@ -36,6 +36,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
   static const _eventChannel = EventChannel('notification_vault/notifications');
 
   final List<Map<String, dynamic>> _notifications = [];
+  final Set<String> _expandedApps = <String>{};
   StreamSubscription? _subscription;
 
   @override
@@ -170,7 +171,10 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     try {
       await _platform.invokeMethod('clearSavedNotifications');
       if (!mounted) return;
-      setState(_notifications.clear);
+      setState(() {
+        _notifications.clear();
+        _expandedApps.clear();
+      });
     } catch (e) {
       debugPrint('Failed to clear notifications: $e');
     }
@@ -208,6 +212,45 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     final trimmed = appName.trim();
     if (trimmed.isEmpty) return '?';
     return String.fromCharCode(trimmed.runes.first).toUpperCase();
+  }
+
+  void _openNotificationDetails(Map<String, dynamic> notification) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NotificationDetailsScreen(
+          notification: Map<String, dynamic>.from(notification),
+          appName: _appName(notification),
+          packageName: _packageName(notification),
+        ),
+      ),
+    );
+  }
+
+  List<_AppNotificationGroup> _groupedNotifications() {
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final notification in _notifications) {
+      final packageName = _packageName(notification);
+      grouped
+          .putIfAbsent(packageName, () => <Map<String, dynamic>>[])
+          .add(notification);
+    }
+
+    final groups = grouped.entries.map((entry) {
+      final items = List<Map<String, dynamic>>.from(entry.value);
+      items.sort(
+        (a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int),
+      );
+      final first = items.first;
+      return _AppNotificationGroup(
+        appName: _appName(first),
+        packageName: entry.key,
+        notifications: items,
+        latestTimestamp: items.first['timestamp'] as int,
+      );
+    }).toList();
+
+    groups.sort((a, b) => b.latestTimestamp.compareTo(a.latestTimestamp));
+    return groups;
   }
 
   Widget _listenerWarningCard() {
@@ -254,6 +297,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
 
   @override
   Widget build(BuildContext context) {
+    final groups = _groupedNotifications();
     final Widget notificationContent = _notifications.isEmpty
         ? Center(
             child: Column(
@@ -269,85 +313,87 @@ class _NotificationListScreenState extends State<NotificationListScreen>
             ),
           )
         : ListView.builder(
-            itemCount: _notifications.length,
+            itemCount: groups.length,
             itemBuilder: (context, index) {
-              final n = _notifications[index];
-              final appName = _appName(n);
-              final packageName = _packageName(n);
-              final title = _previewTitle(n);
-              final text = _previewText(n);
-              final timestamp = n['timestamp'] as int;
+              final group = groups[index];
+              final packageName = group.packageName;
+              final appName = group.appName;
+              final count = group.notifications.length;
+              final isExpanded = _expandedApps.contains(packageName);
 
               return Card(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CircleAvatar(
-                        radius: 22,
-                        child: Text(_appInitial(appName)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: ExpansionTile(
+                    key: PageStorageKey<String>('app-folder-$packageName'),
+                    initiallyExpanded: isExpanded,
+                    onExpansionChanged: (expanded) {
+                      setState(() {
+                        if (expanded) {
+                          _expandedApps.add(packageName);
+                        } else {
+                          _expandedApps.remove(packageName);
+                        }
+                      });
+                    },
+                    leading: CircleAvatar(
+                      radius: 20,
+                      child: Text(_appInitial(appName)),
+                    ),
+                    title: Text(
+                      appName,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
+                    subtitle: Text(
+                      '$count notification${count == 1 ? '' : 's'}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    children: [
+                      for (final n in group.notifications)
+                        ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 2,
+                          ),
+                          onTap: () => _openNotificationDetails(n),
+                          title: Text(
+                            _previewTitle(n),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            _previewText(n),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Text(
+                            _formattedTime(context, n['timestamp'] as int),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: Row(
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    appName,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.primary,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _formattedTime(context, timestamp),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
+                            const Icon(
+                              Icons.android,
+                              size: 14,
+                              color: Colors.grey,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              title,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              text,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.android,
-                                  size: 14,
-                                  color: Colors.grey,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    packageName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(color: Colors.grey.shade700),
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                packageName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: Colors.grey.shade700),
+                              ),
                             ),
                           ],
                         ),
@@ -389,6 +435,119 @@ class _NotificationListScreenState extends State<NotificationListScreen>
                 child: const Text('Enable Notification Access'),
               ),
             ),
+    );
+  }
+}
+
+class _AppNotificationGroup {
+  const _AppNotificationGroup({
+    required this.appName,
+    required this.packageName,
+    required this.notifications,
+    required this.latestTimestamp,
+  });
+
+  final String appName;
+  final String packageName;
+  final List<Map<String, dynamic>> notifications;
+  final int latestTimestamp;
+}
+
+class NotificationDetailsScreen extends StatelessWidget {
+  const NotificationDetailsScreen({
+    super.key,
+    required this.notification,
+    required this.appName,
+    required this.packageName,
+  });
+
+  final Map<String, dynamic> notification;
+  final String appName;
+  final String packageName;
+
+  String _fullTimestamp(BuildContext context, int timestamp) {
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
+    final localizations = MaterialLocalizations.of(context);
+    final datePart = localizations.formatMediumDate(date);
+    final timePart = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+    );
+    return '$datePart, $timePart';
+  }
+
+  Widget _section(BuildContext context, String label, Widget child) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        child,
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = '${notification['title'] ?? ''}'.trim();
+    final text = '${notification['text'] ?? ''}'.trim();
+    final timestamp = notification['timestamp'] as int? ?? 0;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Notification Details')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _section(
+            context,
+            'App',
+            Text(appName, style: Theme.of(context).textTheme.titleMedium),
+          ),
+          const SizedBox(height: 14),
+          _section(
+            context,
+            'Package',
+            SelectableText(
+              packageName,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: Colors.grey.shade700),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _section(
+            context,
+            'Received At',
+            Text(
+              _fullTimestamp(context, timestamp),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _section(
+            context,
+            'Title',
+            SelectableText(
+              title.isEmpty ? '(No title)' : title,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _section(
+            context,
+            'Message',
+            SelectableText(
+              text.isEmpty ? 'No message preview' : text,
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
