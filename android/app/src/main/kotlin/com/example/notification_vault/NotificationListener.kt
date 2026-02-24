@@ -32,6 +32,18 @@ class NotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val packageName = sbn.packageName
+        val isSystemApp = AppCaptureSettingsStore.isSystemApp(applicationContext, packageName)
+        val shouldCapture =
+            AppCaptureSettingsStore.isCaptureEnabled(
+                context = applicationContext,
+                packageName = packageName,
+                isSystemApp = isSystemApp,
+            )
+        if (!shouldCapture) {
+            Log.d("NotificationListener", "Capture disabled for package: $packageName")
+            return
+        }
+
         val appName = resolveAppName(packageName)
         val extras = sbn.notification.extras
 

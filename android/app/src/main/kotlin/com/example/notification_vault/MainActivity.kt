@@ -2,6 +2,7 @@ package com.example.notification_vault
 
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ResolveInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -13,6 +14,7 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -72,6 +74,25 @@ class MainActivity : FlutterActivity() {
                     "clearSavedNotifications" -> {
                         NotificationStore.clear(this)
                         result.success(null)
+                    }
+
+                    "getCaptureApps" -> {
+                        result.success(getCaptureApps())
+                    }
+
+                    "setAppCaptureEnabled" -> {
+                        val packageName = call.argument<String>("packageName")
+                        val isEnabled = call.argument<Boolean>("isEnabled")
+                        if (packageName.isNullOrBlank() || isEnabled == null) {
+                            result.error(
+                                "invalid_args",
+                                "packageName and isEnabled are required",
+                                null,
+                            )
+                        } else {
+                            AppCaptureSettingsStore.setCaptureEnabled(this, packageName, isEnabled)
+                            result.success(null)
+                        }
                     }
 
                     "getAppIconBytes" -> {
@@ -261,6 +282,77 @@ class MainActivity : FlutterActivity() {
             bitmap
         } else {
             Bitmap.createScaledBitmap(bitmap, targetSize, targetSize, true)
+        }
+    }
+
+    private fun getCaptureApps(): List<Map<String, Any>> {
+        val pm = packageManager
+        val launchIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolvedApps: List<ResolveInfo> = pm.queryIntentActivities(launchIntent, 0)
+        val seen = linkedSetOf<String>()
+        val apps = mutableListOf<Map<String, Any>>()
+
+        fun addApp(packageName: String, appName: String, isSystemApp: Boolean) {
+            val enabled =
+                AppCaptureSettingsStore.isCaptureEnabled(
+                    context = this,
+                    packageName = packageName,
+                    isSystemApp = isSystemApp,
+                )
+            apps +=
+                mapOf(
+                    "packageName" to packageName,
+                    "appName" to appName,
+                    "isSystemApp" to isSystemApp,
+                    "isEnabled" to enabled,
+                )
+        }
+
+        for (info in resolvedApps) {
+            val activityInfo = info.activityInfo ?: continue
+            val appInfo = activityInfo.applicationInfo ?: continue
+            val packageName = appInfo.packageName ?: continue
+            if (!seen.add(packageName)) {
+                continue
+            }
+            val appName =
+                info.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrBlank() }
+                    ?: appInfo.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrBlank() }
+                    ?: packageName
+            val isSystemApp = AppCaptureSettingsStore.isSystemApp(appInfo)
+            addApp(packageName = packageName, appName = appName, isSystemApp = isSystemApp)
+        }
+
+        val savedNotifications = NotificationStore.load(this)
+        for (item in savedNotifications) {
+            val packageName = (item["package"] as? String).orEmpty().trim()
+            if (packageName.isBlank() || !seen.add(packageName)) {
+                continue
+            }
+            val appName =
+                (item["appName"] as? String).orEmpty().trim().ifBlank {
+                    resolveAppName(packageName)
+                }
+            val isSystemApp = AppCaptureSettingsStore.isSystemApp(this, packageName)
+            addApp(packageName = packageName, appName = appName, isSystemApp = isSystemApp)
+        }
+
+        apps.sortWith(
+            compareBy<Map<String, Any>>(
+                { (it["appName"] as? String).orEmpty().lowercase(Locale.getDefault()) },
+                { (it["packageName"] as? String).orEmpty() },
+            ),
+        )
+        return apps
+    }
+
+    private fun resolveAppName(targetPackage: String): String {
+        return try {
+            val pm = packageManager
+            val info = pm.getApplicationInfo(targetPackage, 0)
+            pm.getApplicationLabel(info).toString()
+        } catch (_: Exception) {
+            targetPackage
         }
     }
 }

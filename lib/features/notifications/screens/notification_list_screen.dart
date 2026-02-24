@@ -8,6 +8,7 @@ import '../../../app/theme_controller.dart';
 import '../../../shared/widgets/futuristic_background.dart';
 import '../models/app_notification_group.dart';
 import 'app_notifications_screen.dart';
+import 'notification_settings_screen.dart';
 
 class NotificationListScreen extends StatefulWidget {
   const NotificationListScreen({super.key, required this.themeController});
@@ -163,18 +164,6 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     }
   }
 
-  Future<void> _clearSavedNotifications() async {
-    try {
-      await _platform.invokeMethod('clearSavedNotifications');
-      if (!mounted) return;
-      setState(() {
-        _notifications.clear();
-      });
-    } catch (e) {
-      debugPrint('Failed to clear notifications: $e');
-    }
-  }
-
   String _appName(Map<String, dynamic> notification) {
     final app = '${notification['appName'] ?? ''}'.trim();
     if (app.isNotEmpty) return app;
@@ -264,6 +253,19 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         ),
       ),
     );
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NotificationSettingsScreen(
+          themeController: widget.themeController,
+          hasNotifications: _notifications.isNotEmpty,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _loadSavedNotifications();
   }
 
   List<AppNotificationGroup> _groupedNotifications() {
@@ -599,20 +601,9 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         ),
         actions: [
           IconButton(
-            onPressed: widget.themeController.toggleThemeMode,
-            icon: Icon(
-              widget.themeController.isDarkMode
-                  ? Icons.light_mode_rounded
-                  : Icons.dark_mode_rounded,
-            ),
-            tooltip: widget.themeController.isDarkMode
-                ? 'Switch to light mode'
-                : 'Switch to dark mode',
-          ),
-          IconButton(
-            onPressed: _notifications.isEmpty ? null : _clearSavedNotifications,
-            icon: const Icon(Icons.delete_outline_rounded),
-            tooltip: 'Clear all notifications',
+            onPressed: _openSettings,
+            icon: const Icon(Icons.settings_rounded),
+            tooltip: 'Settings',
           ),
         ],
       ),
