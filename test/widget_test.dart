@@ -7,12 +7,12 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:notification_vault/main.dart';
+import 'package:echolog/main.dart';
 
 void main() {
-  testWidgets('renders notification vault screen', (WidgetTester tester) async {
-    await tester.pumpWidget(const NotificationVaultApp());
+  testWidgets('renders EchoLog screen', (WidgetTester tester) async {
+    await tester.pumpWidget(const EchoLogApp());
 
-    expect(find.text('Notification Vault'), findsOneWidget);
+    expect(find.text('EchoLog'), findsOneWidget);
   });
 }

@@ -1,4 +1,4 @@
-package com.example.notification_vault
+package com.example.echolog
 
 import android.content.ComponentName
 import android.content.Intent
@@ -23,8 +23,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val TAG = "MainActivity"
-        private const val SETTINGS_CHANNEL = "notification_vault/settings"
-        private const val EVENT_CHANNEL = "notification_vault/notifications"
+        private const val SETTINGS_CHANNEL = "echolog/settings"
+        private const val EVENT_CHANNEL = "echolog/notifications"
 
         @Volatile
         var eventSink: EventChannel.EventSink? = null
@@ -76,6 +76,51 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
 
+                    "clearReadNotifications" -> {
+                        val removed = NotificationStore.clearRead(this)
+                        result.success(removed)
+                    }
+
+                    "setNotificationsReadStatus" -> {
+                        val notificationIds = parseStringList(call.argument<List<*>>("notificationIds"))
+                        val isRead = call.argument<Boolean>("isRead")
+                        if (notificationIds.isEmpty() || isRead == null) {
+                            result.error(
+                                "invalid_args",
+                                "notificationIds and isRead are required",
+                                null,
+                            )
+                        } else {
+                            val updated =
+                                NotificationStore.setNotificationsReadStatus(
+                                    context = this,
+                                    notificationIds = notificationIds,
+                                    isRead = isRead,
+                                )
+                            result.success(updated)
+                        }
+                    }
+
+                    "setAppsReadStatus" -> {
+                        val packageNames = parseStringList(call.argument<List<*>>("packageNames"))
+                        val isRead = call.argument<Boolean>("isRead")
+                        if (packageNames.isEmpty() || isRead == null) {
+                            result.error(
+                                "invalid_args",
+                                "packageNames and isRead are required",
+                                null,
+                            )
+                        } else {
+                            val updated =
+                                NotificationStore.setPackagesReadStatus(
+                                    context = this,
+                                    packageNames = packageNames,
+                                    isRead = isRead,
+                                )
+                            result.success(updated)
+                        }
+                    }
+
                     "getCaptureApps" -> {
                         result.success(getCaptureApps())
                     }
@@ -112,13 +157,13 @@ class MainActivity : FlutterActivity() {
             .setStreamHandler(
                 object : EventChannel.StreamHandler {
                     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                        Log.d(TAG, "EventChannel onListen -> Flutter is listening")
+                        debugLog("EventChannel onListen -> Flutter is listening")
                         eventSink = events
                         requestNotificationListenerRebind()
                     }
 
                     override fun onCancel(arguments: Any?) {
-                        Log.d(TAG, "EventChannel onCancel -> Flutter stopped listening")
+                        debugLog("EventChannel onCancel -> Flutter stopped listening")
                         eventSink = null
                     }
                 },
@@ -152,11 +197,11 @@ class MainActivity : FlutterActivity() {
         for (name in names) {
             val cn = ComponentName.unflattenFromString(name)
             if (cn == listenerComponent) {
-                Log.d(TAG, "isNotificationServiceEnabled: true for $listenerComponent")
+                debugLog("isNotificationServiceEnabled: true")
                 return true
             }
         }
-        Log.d(TAG, "isNotificationServiceEnabled: false for $listenerComponent")
+        debugLog("isNotificationServiceEnabled: false")
         return false
     }
 
@@ -167,7 +212,7 @@ class MainActivity : FlutterActivity() {
         return try {
             val component = ComponentName(this, NotificationListener::class.java)
             NotificationListenerService.requestRebind(component)
-            Log.d(TAG, "Requested notification listener rebind for $component")
+            debugLog("Requested notification listener rebind")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to request notification listener rebind", e)
@@ -239,14 +284,14 @@ class MainActivity : FlutterActivity() {
         try {
             return pm.getApplicationIcon(targetPackage)
         } catch (e: Exception) {
-            Log.d(TAG, "Application icon lookup failed for $targetPackage", e)
+            debugLog("Application icon lookup failed", e)
         }
 
         try {
             val appInfo = pm.getApplicationInfo(targetPackage, PackageManager.GET_META_DATA)
             return appInfo.loadIcon(pm)
         } catch (e: Exception) {
-            Log.d(TAG, "ApplicationInfo icon lookup failed for $targetPackage", e)
+            debugLog("ApplicationInfo icon lookup failed", e)
         }
 
         try {
@@ -256,7 +301,7 @@ class MainActivity : FlutterActivity() {
                 return pm.getActivityIcon(component)
             }
         } catch (e: Exception) {
-            Log.d(TAG, "Launcher activity icon lookup failed for $targetPackage", e)
+            debugLog("Launcher activity icon lookup failed", e)
         }
         return null
     }
@@ -353,6 +398,27 @@ class MainActivity : FlutterActivity() {
             pm.getApplicationLabel(info).toString()
         } catch (_: Exception) {
             targetPackage
+        }
+    }
+
+    private fun parseStringList(items: List<*>?): List<String> {
+        if (items.isNullOrEmpty()) {
+            return emptyList()
+        }
+        return items
+            .mapNotNull { it?.toString()?.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    private fun debugLog(message: String, throwable: Throwable? = null) {
+        if (!Log.isLoggable(TAG, Log.DEBUG)) {
+            return
+        }
+        if (throwable == null) {
+            Log.d(TAG, message)
+        } else {
+            Log.d(TAG, message, throwable)
         }
     }
 }

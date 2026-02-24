@@ -1,11 +1,11 @@
-package com.example.notification_vault
+package com.example.echolog
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import org.json.JSONObject
 
 object AppCaptureSettingsStore {
-    private const val PREFS_NAME = "notification_vault_prefs"
+    private const val PREFS_NAME = "echolog_prefs"
     private const val KEY_CAPTURE_SETTINGS = "capture_settings"
 
     fun setCaptureEnabled(context: Context, packageName: String, isEnabled: Boolean) {

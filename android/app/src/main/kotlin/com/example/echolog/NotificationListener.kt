@@ -1,4 +1,4 @@
-package com.example.notification_vault
+package com.example.echolog
 
 import android.app.Notification
 import android.content.pm.PackageManager
@@ -11,7 +11,15 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 
 class NotificationListener : NotificationListenerService() {
+    private data class MessagingMessage(
+        val text: String,
+        val sender: String,
+        val timestamp: Long,
+    )
+
     companion object {
+        private const val TAG = "NotificationListener"
+
         @Volatile
         var isConnected: Boolean = false
     }
@@ -21,13 +29,13 @@ class NotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         isConnected = true
-        Log.d("NotificationListener", "Listener connected")
+        debugLog("Listener connected")
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         isConnected = false
-        Log.d("NotificationListener", "Listener disconnected")
+        debugLog("Listener disconnected")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -40,7 +48,7 @@ class NotificationListener : NotificationListenerService() {
                 isSystemApp = isSystemApp,
             )
         if (!shouldCapture) {
-            Log.d("NotificationListener", "Capture disabled for package: $packageName")
+            debugLog("Capture disabled for package")
             return
         }
 
@@ -54,18 +62,15 @@ class NotificationListener : NotificationListenerService() {
         ).firstOrNull { it.isNotBlank() } ?: appName
         val text = extractText(extras, sbn.notification)
         val timestamp = sbn.postTime
-        Log.d(
-            "NotificationListener",
-            "Extracted lengths key=${sbn.key} selected=${text.length} text=${
-                extras.getCharSequence(Notification.EXTRA_TEXT)?.length ?: 0
-            } bigText=${extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.length ?: 0}",
-        )
+        val category = sbn.notification.category.orEmpty()
+        val isOngoing =
+            (sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+                (sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
         if (shouldSkipNotification(sbn, text)) {
-            Log.d("NotificationListener", "Skipped synthetic/group summary notification: ${sbn.key}")
+            debugLog("Skipped synthetic/group summary notification")
             return
         }
-
-        Log.d("NotificationListener", "Notification from $packageName: $title - $text")
+        debugLog("Accepted notification from package")
 
         val data = mapOf<String, Any>(
             "package" to packageName,
@@ -74,34 +79,53 @@ class NotificationListener : NotificationListenerService() {
             "text" to text,
             "timestamp" to timestamp,
             "notificationKey" to sbn.key,
+            "isRead" to false,
+            "isOngoing" to isOngoing,
+            "category" to category,
         )
 
-        val saved = NotificationStore.save(applicationContext, data)
-        if (!saved) {
+        val saved = NotificationStore.save(applicationContext, data) ?: return
+        if (saved.isEmpty()) {
             return
         }
 
         // Ensure EventChannel calls run on the main thread.
         mainHandler.post {
             if (MainActivity.eventSink != null) {
-                MainActivity.eventSink?.success(data)
-                Log.d("NotificationListener", "Pushed notification to eventSink")
+                MainActivity.eventSink?.success(saved)
+                debugLog("Pushed notification to event sink")
             } else {
-                Log.d("NotificationListener", "eventSink is null; Flutter not listening")
+                debugLog("Event sink is null; Flutter not listening")
             }
         }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         super.onNotificationRemoved(sbn)
-        Log.d("NotificationListener", "Notification removed from ${sbn.packageName}")
+        debugLog("Notification removed")
+    }
+
+    private fun debugLog(message: String) {
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, message)
+        }
     }
 
     private fun extractText(extras: Bundle, notification: Notification): String {
+        val messagingMessages = extractMessagingMessages(extras)
+        if (messagingMessages.isNotEmpty()) {
+            val latest = messagingMessages.maxByOrNull { it.timestamp }
+                ?: messagingMessages.last()
+            return if (latest.sender.isNotBlank()) {
+                "${latest.sender}: ${latest.text}".trim()
+            } else {
+                latest.text
+            }
+        }
+
         val candidates = mutableListOf<String>()
-        candidates.addAll(extractMessagingStyleCandidates(extras))
-        candidates += extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
         candidates += extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        candidates += extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
         candidates += extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString().orEmpty()
         candidates += extractJoinedTextLines(extras)
         candidates += notification.tickerText?.toString().orEmpty()
@@ -124,38 +148,49 @@ class NotificationListener : NotificationListenerService() {
             .joinToString(separator = "\n")
     }
 
-    private fun extractMessagingStyleCandidates(extras: Bundle): List<String> {
-        val allMessages = mutableListOf<String>()
-        allMessages.addAll(extractTextsFromParcelableArray(extras, Notification.EXTRA_MESSAGES))
-        allMessages.addAll(extractTextsFromParcelableArray(extras, Notification.EXTRA_HISTORIC_MESSAGES))
-
-        if (allMessages.isEmpty()) {
+    private fun extractMessagingMessages(extras: Bundle): List<MessagingMessage> {
+        val messages = mutableListOf<MessagingMessage>()
+        messages.addAll(extractMessagesFromParcelableArray(extras, Notification.EXTRA_MESSAGES))
+        messages.addAll(extractMessagesFromParcelableArray(extras, Notification.EXTRA_HISTORIC_MESSAGES))
+        if (messages.isEmpty()) {
             return emptyList()
         }
-
-        val newest = allMessages.last()
-        val joined = allMessages.joinToString(separator = "\n")
-        return listOf(newest, joined)
+        return messages.sortedBy { it.timestamp }
     }
 
-    private fun extractTextsFromParcelableArray(extras: Bundle, key: String): List<String> {
+    private fun extractMessagesFromParcelableArray(
+        extras: Bundle,
+        key: String,
+    ): List<MessagingMessage> {
         val parcelables = extras.getParcelableArray(key) ?: return emptyList()
-        return parcelables
-            .mapNotNull { extractTextFromParcelable(it).takeIf(String::isNotBlank) }
+        return parcelables.mapNotNull { extractMessageFromParcelable(it) }
     }
 
-    private fun extractTextFromParcelable(parcelable: Parcelable?): String {
-        val bundle = parcelable as? Bundle ?: return ""
-        return bundle.getCharSequence("text")?.toString().orEmpty().trim()
+    private fun extractMessageFromParcelable(parcelable: Parcelable?): MessagingMessage? {
+        val bundle = parcelable as? Bundle ?: return null
+        val text = bundle.getCharSequence("text")?.toString().orEmpty().trim()
+        if (text.isBlank()) {
+            return null
+        }
+        val sender = bundle.getCharSequence("sender")?.toString().orEmpty().trim()
+        val timestamp = bundle.getLong("time", 0L)
+        return MessagingMessage(
+            text = text,
+            sender = sender,
+            timestamp = if (timestamp > 0L) timestamp else System.currentTimeMillis(),
+        )
     }
 
     private fun scoreCandidate(value: String): Int {
-        var score = value.length
+        var score = minOf(value.length, 140)
         if (value.contains('\n')) {
-            score += 32
+            score -= 24
         }
         if (value.contains("...") || value.contains('…')) {
             score -= 120
+        }
+        if (value.length > 200) {
+            score -= 40
         }
         if (value.startsWith("android.app.Notification$")) {
             score -= 200

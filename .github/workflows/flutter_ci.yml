@@ -1,0 +1,51 @@
+name: Flutter CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Enforce offline permission policy (Android)
+        run: |
+          set -euo pipefail
+          VIOLATIONS="$(rg -n --pcre2 '<uses-permission[^>]*android:name="android.permission.(INTERNET|ACCESS_NETWORK_STATE)"(?![^>]*tools:node="remove")' android/app/src || true)"
+          if [ -n "$VIOLATIONS" ]; then
+            echo "Disallowed network permissions found:"
+            echo "$VIOLATIONS"
+            exit 1
+          fi
+
+      - name: Enforce offline code policy
+        run: |
+          set -euo pipefail
+          VIOLATIONS="$(rg -n 'HttpClient\(|Socket\(|RawSocket\(|WebSocket\(|java\.net\.|okhttp3\.|URLSession\(' lib android/app/src/main/kotlin ios/Runner || true)"
+          if [ -n "$VIOLATIONS" ]; then
+            echo "Disallowed network API usage found:"
+            echo "$VIOLATIONS"
+            exit 1
+          fi
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test

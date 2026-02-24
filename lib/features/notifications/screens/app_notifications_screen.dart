@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../../../app/app_palette.dart';
 import '../../../app/theme_controller.dart';
 import '../../../shared/widgets/futuristic_background.dart';
 import '../models/app_notification_group.dart';
@@ -30,6 +30,9 @@ class AppNotificationsScreen extends StatefulWidget {
                    (notifications != null && notifications.isNotEmpty)
                    ? ((notifications.first['timestamp'] as int?) ?? 0)
                    : 0,
+               unreadCount: (notifications ?? [])
+                   .where((item) => item['isRead'] != true)
+                   .length,
              ),
            ],
        initialIndex = initialIndex ?? 0;
@@ -43,18 +46,37 @@ class AppNotificationsScreen extends StatefulWidget {
 }
 
 class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
+  static const _platform = MethodChannel('echolog/settings');
+
   late final PageController _pageController;
+  late final List<AppNotificationGroup> _groups;
   late int _currentIndex;
+  final Set<String> _selectedNotificationIds = <String>{};
+  bool _isUpdatingReadState = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.groups.isEmpty) {
+    _groups = widget.groups
+        .map(
+          (group) => AppNotificationGroup(
+            appName: group.appName,
+            packageName: group.packageName,
+            notifications: group.notifications
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList(growable: false),
+            latestTimestamp: group.latestTimestamp,
+            unreadCount: group.unreadCount,
+          ),
+        )
+        .toList(growable: true);
+
+    if (_groups.isEmpty) {
       _currentIndex = 0;
       _pageController = PageController();
       return;
     }
-    final maxIndex = widget.groups.length - 1;
+    final maxIndex = _groups.length - 1;
     if (widget.initialIndex < 0) {
       _currentIndex = 0;
     } else if (widget.initialIndex > maxIndex) {
@@ -63,12 +85,28 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
       _currentIndex = widget.initialIndex;
     }
     _pageController = PageController(initialPage: _currentIndex);
+    for (var i = 0; i < _groups.length; i++) {
+      _refreshGroupMetadata(i);
+    }
   }
 
   @override
   void dispose() {
     _pageController.dispose();
     super.dispose();
+  }
+
+  String _notificationId(Map<String, dynamic> notification) {
+    final id = '${notification['id'] ?? ''}'.trim();
+    if (id.isNotEmpty) return id;
+    final fallback =
+        '${notification['package'] ?? ''}|${notification['timestamp'] ?? 0}|${notification['title'] ?? ''}|${notification['text'] ?? ''}';
+    notification['id'] = fallback;
+    return fallback;
+  }
+
+  bool _isRead(Map<String, dynamic> notification) {
+    return notification['isRead'] == true;
   }
 
   String _previewTitle(Map<String, dynamic> notification) {
@@ -81,23 +119,24 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
     return text.isEmpty ? 'No message preview' : text;
   }
 
-  String _fullTimestamp(BuildContext context, int timestamp) {
-    final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
-    final localizations = MaterialLocalizations.of(context);
-    final datePart = localizations.formatMediumDate(date);
-    final timePart = localizations.formatTimeOfDay(
-      TimeOfDay.fromDateTime(date),
-    );
-    return '$datePart, $timePart';
-  }
-
   String _timeOnly(BuildContext context, int timestamp) {
     final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
     return TimeOfDay.fromDateTime(date).format(context);
   }
 
+  String _shortDateTime(BuildContext context, int timestamp) {
+    if (timestamp <= 0) return '-';
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp).toLocal();
+    final localizations = MaterialLocalizations.of(context);
+    final datePart = localizations.formatShortDate(date);
+    final timePart = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(date),
+    );
+    return '$datePart $timePart';
+  }
+
   void _goTo(int index) {
-    if (index < 0 || index >= widget.groups.length) {
+    if (index < 0 || index >= _groups.length) {
       return;
     }
     _pageController.animateToPage(
@@ -117,93 +156,386 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
     return sorted;
   }
 
-  Widget _appPage(BuildContext context, AppNotificationGroup group) {
-    final sorted = _sortedNotifications(group);
-    final latestTimestamp = sorted.isEmpty
-        ? 0
-        : sorted.first['timestamp'] as int;
-    final oldestTimestamp = sorted.isEmpty
-        ? 0
-        : sorted.last['timestamp'] as int;
+  int _latestTimestamp(List<Map<String, dynamic>> notifications) {
+    if (notifications.isEmpty) return 0;
+    var latest = 0;
+    for (final item in notifications) {
+      final ts = item['timestamp'] as int? ?? 0;
+      if (ts > latest) {
+        latest = ts;
+      }
+    }
+    return latest;
+  }
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  int _unreadCount(List<Map<String, dynamic>> notifications) {
+    var unread = 0;
+    for (final item in notifications) {
+      if (!_isRead(item)) {
+        unread++;
+      }
+    }
+    return unread;
+  }
+
+  void _refreshGroupMetadata(int groupIndex) {
+    if (groupIndex < 0 || groupIndex >= _groups.length) {
+      return;
+    }
+    final group = _groups[groupIndex];
+    _groups[groupIndex] = group.copyWith(
+      latestTimestamp: _latestTimestamp(group.notifications),
+      unreadCount: _unreadCount(group.notifications),
+    );
+  }
+
+  void _clearSelection() {
+    if (_selectedNotificationIds.isEmpty) return;
+    setState(() {
+      _selectedNotificationIds.clear();
+    });
+  }
+
+  void _toggleNotificationSelection(String notificationId) {
+    setState(() {
+      if (_selectedNotificationIds.contains(notificationId)) {
+        _selectedNotificationIds.remove(notificationId);
+      } else {
+        _selectedNotificationIds.add(notificationId);
+      }
+    });
+  }
+
+  Future<void> _setNotificationsReadStatus(
+    Iterable<String> notificationIds,
+    bool isRead, {
+    bool clearSelection = false,
+  }) async {
+    final ids = notificationIds
+        .toSet()
+        .where((id) => id.trim().isNotEmpty)
+        .toList();
+    if (ids.isEmpty || _isUpdatingReadState) return;
+
+    setState(() => _isUpdatingReadState = true);
+    try {
+      await _platform.invokeMethod<int>(
+        'setNotificationsReadStatus',
+        <String, dynamic>{'notificationIds': ids, 'isRead': isRead},
+      );
+      if (!mounted) return;
+      setState(() {
+        for (final group in _groups) {
+          for (final notification in group.notifications) {
+            if (ids.contains(_notificationId(notification))) {
+              notification['isRead'] = isRead;
+            }
+          }
+        }
+        for (var i = 0; i < _groups.length; i++) {
+          _refreshGroupMetadata(i);
+        }
+        if (clearSelection) {
+          _selectedNotificationIds.clear();
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update read state: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingReadState = false);
+      }
+    }
+  }
+
+  Future<void> _setCurrentAppReadStatus(bool isRead) async {
+    if (_groups.isEmpty ||
+        _currentIndex < 0 ||
+        _currentIndex >= _groups.length) {
+      return;
+    }
+    final packageName = _groups[_currentIndex].packageName;
+    if (packageName.trim().isEmpty || _isUpdatingReadState) return;
+
+    setState(() => _isUpdatingReadState = true);
+    try {
+      await _platform.invokeMethod<int>('setAppsReadStatus', <String, dynamic>{
+        'packageNames': <String>[packageName],
+        'isRead': isRead,
+      });
+      if (!mounted) return;
+      setState(() {
+        for (final notification in _groups[_currentIndex].notifications) {
+          notification['isRead'] = isRead;
+        }
+        _refreshGroupMetadata(_currentIndex);
+        _selectedNotificationIds.clear();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update app notifications: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingReadState = false);
+      }
+    }
+  }
+
+  Widget _selectionCard() {
+    if (_selectedNotificationIds.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_selectedNotificationIds.length} selected',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Text(
-                    group.packageName,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppPalette.textMuted,
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: _isUpdatingReadState
+                        ? null
+                        : () => _setNotificationsReadStatus(
+                            _selectedNotificationIds,
+                            true,
+                            clearSelection: true,
+                          ),
+                    icon: const Icon(Icons.mark_email_read_rounded),
+                    label: const Text('Mark Read'),
                   ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      Chip(
-                        avatar: const Icon(
-                          Icons.inventory_2_outlined,
-                          size: 16,
-                        ),
-                        label: Text('Count: ${sorted.length}'),
-                      ),
-                      if (latestTimestamp > 0)
-                        Chip(
-                          avatar: const Icon(Icons.bolt_rounded, size: 16),
-                          label: Text(
-                            'Latest: ${_fullTimestamp(context, latestTimestamp)}',
+                  OutlinedButton.icon(
+                    onPressed: _isUpdatingReadState
+                        ? null
+                        : () => _setNotificationsReadStatus(
+                            _selectedNotificationIds,
+                            false,
+                            clearSelection: true,
                           ),
-                        ),
-                      if (oldestTimestamp > 0)
-                        Chip(
-                          avatar: const Icon(Icons.history_rounded, size: 16),
-                          label: Text(
-                            'Oldest: ${_fullTimestamp(context, oldestTimestamp)}',
-                          ),
-                        ),
-                    ],
+                    icon: const Icon(Icons.mark_email_unread_rounded),
+                    label: const Text('Mark Unread'),
+                  ),
+                  TextButton(
+                    onPressed: _isUpdatingReadState ? null : _clearSelection,
+                    child: const Text('Cancel'),
                   ),
                 ],
               ),
-            ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _statPill({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      margin: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        color: isDark
+            ? Colors.black
+            : Theme.of(context).colorScheme.surface.withValues(alpha: 0.75),
+        border: Border.all(
+          color: Theme.of(context).dividerColor.withValues(alpha: 0.7),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14),
+          const SizedBox(width: 6),
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
+  Widget _compactStatsStrip(
+    BuildContext context, {
+    required AppNotificationGroup group,
+    required int totalCount,
+    required int unreadCount,
+    required int readCount,
+    required int latestTimestamp,
+    required int oldestTimestamp,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: SizedBox(
+        height: 34,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _statPill(
+                context: context,
+                icon: Icons.inventory_2_outlined,
+                label: 'Total $totalCount',
+              ),
+              _statPill(
+                context: context,
+                icon: Icons.mark_email_unread_rounded,
+                label: 'Unread $unreadCount',
+              ),
+              _statPill(
+                context: context,
+                icon: Icons.mark_email_read_rounded,
+                label: 'Read $readCount',
+              ),
+              _statPill(
+                context: context,
+                icon: Icons.bolt_rounded,
+                label: 'Latest ${_shortDateTime(context, latestTimestamp)}',
+              ),
+              _statPill(
+                context: context,
+                icon: Icons.history_rounded,
+                label: 'Oldest ${_shortDateTime(context, oldestTimestamp)}',
+              ),
+              _statPill(
+                context: context,
+                icon: Icons.apps_rounded,
+                label: group.packageName,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _appPage(BuildContext context, AppNotificationGroup group) {
+    final sorted = _sortedNotifications(group);
+    final isSelecting = _selectedNotificationIds.isNotEmpty;
+
+    return Column(
+      children: [
+        _selectionCard(),
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
             itemCount: sorted.length,
             itemBuilder: (context, index) {
               final notification = sorted[index];
+              final notificationId = _notificationId(notification);
+              final isRead = _isRead(notification);
+              final isSelected = _selectedNotificationIds.contains(
+                notificationId,
+              );
               final timestamp = notification['timestamp'] as int? ?? 0;
+
               return Card(
                 margin: const EdgeInsets.symmetric(vertical: 6),
                 child: ListTile(
+                  dense: true,
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  leading: Icon(
+                    isRead
+                        ? Icons.mark_email_read_outlined
+                        : Icons.mark_email_unread_rounded,
+                    color: isRead
+                        ? Theme.of(context).iconTheme.color
+                        : Theme.of(context).colorScheme.primary,
                   ),
                   title: Text(
                     _previewTitle(notification),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: isRead ? FontWeight.w500 : FontWeight.w700,
+                    ),
                   ),
                   subtitle: Text(
                     _previewText(notification),
-                    maxLines: 3,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isRead
+                          ? null
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
-                  trailing: Text(
-                    _timeOnly(context, timestamp),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  trailing: isSelecting
+                      ? Checkbox(
+                          value: isSelected,
+                          onChanged: _isUpdatingReadState
+                              ? null
+                              : (_) => _toggleNotificationSelection(
+                                  notificationId,
+                                ),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _timeOnly(context, timestamp),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            PopupMenuButton<String>(
+                              onSelected: (value) {
+                                if (value == 'read') {
+                                  _setNotificationsReadStatus(<String>[
+                                    notificationId,
+                                  ], true);
+                                } else if (value == 'unread') {
+                                  _setNotificationsReadStatus(<String>[
+                                    notificationId,
+                                  ], false);
+                                }
+                              },
+                              itemBuilder: (context) {
+                                return <PopupMenuEntry<String>>[
+                                  if (!isRead)
+                                    const PopupMenuItem<String>(
+                                      value: 'read',
+                                      child: Text('Mark as read'),
+                                    ),
+                                  if (isRead)
+                                    const PopupMenuItem<String>(
+                                      value: 'unread',
+                                      child: Text('Mark as unread'),
+                                    ),
+                                ];
+                              },
+                            ),
+                          ],
+                        ),
                   onTap: () {
+                    if (isSelecting) {
+                      _toggleNotificationSelection(notificationId);
+                      return;
+                    }
+                    if (!isRead) {
+                      _setNotificationsReadStatus(<String>[
+                        notificationId,
+                      ], true);
+                    }
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => NotificationDetailsScreen(
@@ -215,6 +547,9 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
                       ),
                     );
                   },
+                  onLongPress: _isUpdatingReadState
+                      ? null
+                      : () => _toggleNotificationSelection(notificationId),
                 ),
               );
             },
@@ -226,26 +561,10 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeController = widget.themeController;
-    final isDarkMode =
-        themeController?.isDarkMode ??
-        Theme.of(context).brightness == Brightness.dark;
-
-    if (widget.groups.isEmpty) {
+    if (_groups.isEmpty) {
       return Scaffold(
         appBar: AppBar(
           title: const Text('App Notifications'),
-          actions: [
-            IconButton(
-              onPressed: themeController?.toggleThemeMode,
-              icon: Icon(
-                isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              ),
-              tooltip: isDarkMode
-                  ? 'Switch to light mode'
-                  : 'Switch to dark mode',
-            ),
-          ],
         ),
         body: const FuturisticBackground(
           child: Center(
@@ -261,66 +580,93 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
       );
     }
 
-    final currentGroup = widget.groups[_currentIndex];
+    final currentGroup = _groups[_currentIndex];
     final canGoPrevious = _currentIndex > 0;
-    final canGoNext = _currentIndex < widget.groups.length - 1;
+    final canGoNext = _currentIndex < _groups.length - 1;
+    final currentGroupNotifications = _sortedNotifications(currentGroup);
+    final totalCount = currentGroupNotifications.length;
+    final unreadCount = _unreadCount(currentGroupNotifications);
+    final readCount = totalCount - unreadCount;
+    final latestTimestamp = totalCount > 0
+        ? (currentGroupNotifications.first['timestamp'] as int? ?? 0)
+        : 0;
+    final oldestTimestamp = totalCount > 0
+        ? (currentGroupNotifications.last['timestamp'] as int? ?? 0)
+        : 0;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(currentGroup.appName),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(currentGroup.appName),
+            Text(
+              '$unreadCount unread • $totalCount total',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
         actions: [
           IconButton(
-            onPressed: themeController?.toggleThemeMode,
-            icon: Icon(
-              isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-            ),
-            tooltip: isDarkMode
-                ? 'Switch to light mode'
-                : 'Switch to dark mode',
+            onPressed: canGoPrevious ? () => _goTo(_currentIndex - 1) : null,
+            icon: const Icon(Icons.chevron_left_rounded),
+            tooltip: 'Previous app',
+          ),
+          IconButton(
+            onPressed: canGoNext ? () => _goTo(_currentIndex + 1) : null,
+            icon: const Icon(Icons.chevron_right_rounded),
+            tooltip: 'Next app',
+          ),
+          PopupMenuButton<String>(
+            onSelected: (value) {
+              if (value == 'mark_read') {
+                _setCurrentAppReadStatus(true);
+              } else if (value == 'mark_unread') {
+                _setCurrentAppReadStatus(false);
+              }
+            },
+            itemBuilder: (context) {
+              return <PopupMenuEntry<String>>[
+                if (unreadCount > 0)
+                  const PopupMenuItem<String>(
+                    value: 'mark_read',
+                    child: Text('Mark app as read'),
+                  ),
+                if (unreadCount < totalCount)
+                  const PopupMenuItem<String>(
+                    value: 'mark_unread',
+                    child: Text('Mark app as unread'),
+                  ),
+              ];
+            },
           ),
         ],
       ),
       body: FuturisticBackground(
         child: Column(
           children: [
+            _compactStatsStrip(
+              context,
+              group: currentGroup,
+              totalCount: totalCount,
+              unreadCount: unreadCount,
+              readCount: readCount,
+              latestTimestamp: latestTimestamp,
+              oldestTimestamp: oldestTimestamp,
+            ),
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
-                itemCount: widget.groups.length,
+                itemCount: _groups.length,
                 onPageChanged: (index) {
                   setState(() {
                     _currentIndex = index;
+                    _selectedNotificationIds.clear();
                   });
                 },
                 itemBuilder: (context, index) {
-                  return _appPage(context, widget.groups[index]);
+                  return _appPage(context, _groups[index]);
                 },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: canGoPrevious
-                          ? () => _goTo(_currentIndex - 1)
-                          : null,
-                      icon: const Icon(Icons.chevron_left_rounded),
-                      label: const Text('Previous App'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: canGoNext
-                          ? () => _goTo(_currentIndex + 1)
-                          : null,
-                      icon: const Icon(Icons.chevron_right_rounded),
-                      label: const Text('Next App'),
-                    ),
-                  ),
-                ],
               ),
             ),
           ],

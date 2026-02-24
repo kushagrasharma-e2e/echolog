@@ -20,7 +20,7 @@ class NotificationCaptureSettingsScreen extends StatefulWidget {
 
 class _NotificationCaptureSettingsScreenState
     extends State<NotificationCaptureSettingsScreen> {
-  static const _platform = MethodChannel('notification_vault/settings');
+  static const _platform = MethodChannel('echolog/settings');
 
   bool _isLoading = true;
   String _query = '';
@@ -169,7 +169,7 @@ class _NotificationCaptureSettingsScreenState
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? const [Color(0xFF10303C), Color(0xFF0F1C30)]
+              ? const [Colors.black, Colors.black]
               : const [Color(0xFFE8F3FF), Color(0xFFD8EAFE)],
         ),
         border: Border.all(

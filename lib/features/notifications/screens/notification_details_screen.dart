@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../app/theme_controller.dart';
 import '../../../shared/widgets/futuristic_background.dart';
@@ -47,21 +48,28 @@ class NotificationDetailsScreen extends StatefulWidget {
 }
 
 class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
+  static const _platform = MethodChannel('echolog/settings');
+
   late final PageController _pageController;
+  late final List<Map<String, dynamic>> _notifications;
   late int _currentIndex;
   late final String _lockedAppName;
+  bool _isUpdatingReadState = false;
 
   @override
   void initState() {
     super.initState();
     final named = widget.appName.trim();
     _lockedAppName = named.isEmpty ? 'Unknown app' : named;
-    if (widget.notifications.isEmpty) {
+    _notifications = widget.notifications
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: true);
+    if (_notifications.isEmpty) {
       _currentIndex = 0;
       _pageController = PageController();
       return;
     }
-    final maxIndex = widget.notifications.length - 1;
+    final maxIndex = _notifications.length - 1;
     if (widget.initialIndex < 0) {
       _currentIndex = 0;
     } else if (widget.initialIndex > maxIndex) {
@@ -70,6 +78,7 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
       _currentIndex = widget.initialIndex;
     }
     _pageController = PageController(initialPage: _currentIndex);
+    _markCurrentAsRead(silent: true);
   }
 
   @override
@@ -88,8 +97,59 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
     return '$datePart, $timePart';
   }
 
+  String _notificationId(Map<String, dynamic> notification) {
+    final id = '${notification['id'] ?? ''}'.trim();
+    if (id.isNotEmpty) return id;
+    final fallback =
+        '${notification['package'] ?? ''}|${notification['timestamp'] ?? 0}|${notification['title'] ?? ''}|${notification['text'] ?? ''}';
+    notification['id'] = fallback;
+    return fallback;
+  }
+
+  bool _isRead(Map<String, dynamic> notification) {
+    return notification['isRead'] == true;
+  }
+
+  Future<void> _setCurrentReadStatus(bool isRead, {bool silent = false}) async {
+    if (_notifications.isEmpty || _isUpdatingReadState) return;
+    final current = _notifications[_currentIndex];
+    final id = _notificationId(current);
+    if (id.trim().isEmpty) return;
+    if (_isRead(current) == isRead) return;
+
+    setState(() => _isUpdatingReadState = true);
+    try {
+      await _platform.invokeMethod<int>(
+        'setNotificationsReadStatus',
+        <String, dynamic>{
+          'notificationIds': <String>[id],
+          'isRead': isRead,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _notifications[_currentIndex]['isRead'] = isRead;
+      });
+    } catch (e) {
+      if (!mounted || silent) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update read state: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingReadState = false);
+      }
+    }
+  }
+
+  void _markCurrentAsRead({bool silent = false}) {
+    if (_notifications.isEmpty) return;
+    if (_isRead(_notifications[_currentIndex])) return;
+    _setCurrentReadStatus(true, silent: silent);
+  }
+
   void _goTo(int index) {
-    if (index < 0 || index >= widget.notifications.length) {
+    if (index < 0 || index >= _notifications.length) {
       return;
     }
     _pageController.animateToPage(
@@ -141,6 +201,7 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
     Map<String, dynamic> notification,
   ) {
     final timestamp = notification['timestamp'] as int? ?? 0;
+    final isRead = _isRead(notification);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -152,6 +213,15 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
             Chip(
               avatar: const Icon(Icons.event_rounded, size: 16),
               label: Text(_fullTimestamp(context, timestamp)),
+            ),
+            Chip(
+              avatar: Icon(
+                isRead
+                    ? Icons.mark_email_read_rounded
+                    : Icons.mark_email_unread_rounded,
+                size: 16,
+              ),
+              label: Text(isRead ? 'Read' : 'Unread'),
             ),
           ],
         ),
@@ -221,26 +291,10 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final themeController = widget.themeController;
-    final isDarkMode =
-        themeController?.isDarkMode ??
-        Theme.of(context).brightness == Brightness.dark;
-
-    if (widget.notifications.isEmpty) {
+    if (_notifications.isEmpty) {
       return Scaffold(
         appBar: AppBar(
           title: const Text('Notification Details'),
-          actions: [
-            IconButton(
-              onPressed: themeController?.toggleThemeMode,
-              icon: Icon(
-                isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              ),
-              tooltip: isDarkMode
-                  ? 'Switch to light mode'
-                  : 'Switch to dark mode',
-            ),
-          ],
         ),
         body: const FuturisticBackground(
           child: Center(
@@ -257,20 +311,24 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
     }
 
     final canGoPrevious = _currentIndex > 0;
-    final canGoNext = _currentIndex < widget.notifications.length - 1;
+    final canGoNext = _currentIndex < _notifications.length - 1;
+    final currentNotification = _notifications[_currentIndex];
+    final isCurrentRead = _isRead(currentNotification);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notification Details'),
         actions: [
           IconButton(
-            onPressed: themeController?.toggleThemeMode,
+            onPressed: _isUpdatingReadState
+                ? null
+                : () => _setCurrentReadStatus(!isCurrentRead),
             icon: Icon(
-              isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+              isCurrentRead
+                  ? Icons.mark_email_unread_rounded
+                  : Icons.mark_email_read_rounded,
             ),
-            tooltip: isDarkMode
-                ? 'Switch to light mode'
-                : 'Switch to dark mode',
+            tooltip: isCurrentRead ? 'Mark as unread' : 'Mark as read',
           ),
         ],
       ),
@@ -281,14 +339,15 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
             Expanded(
               child: PageView.builder(
                 controller: _pageController,
-                itemCount: widget.notifications.length,
+                itemCount: _notifications.length,
                 onPageChanged: (index) {
                   setState(() {
                     _currentIndex = index;
                   });
+                  _markCurrentAsRead(silent: true);
                 },
                 itemBuilder: (context, index) {
-                  return _pageContent(context, widget.notifications[index]);
+                  return _pageContent(context, _notifications[index]);
                 },
               ),
             ),
@@ -308,7 +367,7 @@ class _NotificationDetailsScreenState extends State<NotificationDetailsScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Text(
-                      '${_currentIndex + 1} / ${widget.notifications.length}',
+                      '${_currentIndex + 1} / ${_notifications.length}',
                       style: Theme.of(context).textTheme.labelLarge,
                     ),
                   ),

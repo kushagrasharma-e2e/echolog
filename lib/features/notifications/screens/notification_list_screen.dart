@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -21,18 +22,26 @@ class NotificationListScreen extends StatefulWidget {
 
 class _NotificationListScreenState extends State<NotificationListScreen>
     with WidgetsBindingObserver {
-  static const _platform = MethodChannel('notification_vault/settings');
-  static const _eventChannel = EventChannel('notification_vault/notifications');
+  static const _platform = MethodChannel('echolog/settings');
+  static const _eventChannel = EventChannel('echolog/notifications');
 
   bool _hasPermission = false;
   bool _isListenerConnected = false;
   bool _isLoading = true;
+  bool _isUpdatingReadState = false;
   final List<Map<String, dynamic>> _notifications = [];
   final Map<String, Uint8List?> _appIconCache = {};
   final Set<String> _iconFetchInFlight = <String>{};
   final Map<String, DateTime> _iconLoadFailures = {};
+  final Set<String> _selectedAppPackages = <String>{};
   static const Duration _iconRetryDelay = Duration(seconds: 20);
   StreamSubscription? _subscription;
+
+  void _debugLog(String message) {
+    if (kDebugMode) {
+      debugPrint(message);
+    }
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -51,7 +60,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
 
     _subscription = _eventChannel.receiveBroadcastStream().listen(
       (event) {
-        debugPrint('EventChannel received: $event');
+        _debugLog('EventChannel received notification event');
         final data = _normalizeNotification(event);
         _ensureAppIcon(_packageName(data));
         setState(() {
@@ -60,10 +69,10 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         });
       },
       onError: (error) {
-        debugPrint('EventChannel error: $error');
+        _debugLog('EventChannel error: $error');
       },
       onDone: () {
-        debugPrint('EventChannel done');
+        _debugLog('EventChannel stream closed');
       },
       cancelOnError: false,
     );
@@ -87,7 +96,19 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     data['appName'] = '${data['appName'] ?? ''}';
     data['title'] = '${data['title'] ?? ''}';
     data['text'] = '${data['text'] ?? ''}';
+    data['isRead'] = data['isRead'] == true;
+    final id = '${data['id'] ?? ''}'.trim();
+    if (id.isEmpty) {
+      data['id'] =
+          '${data['package'] ?? ''}|${data['timestamp'] ?? 0}|${data['title'] ?? ''}|${data['text'] ?? ''}';
+    } else {
+      data['id'] = id;
+    }
     return data;
+  }
+
+  bool _isRead(Map<String, dynamic> notification) {
+    return notification['isRead'] == true;
   }
 
   Future<void> _checkPermission() async {
@@ -109,7 +130,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         _isListenerConnected = connected;
       });
     } catch (e) {
-      debugPrint('Failed to check permission: $e');
+      _debugLog('Failed to check permission: $e');
     }
   }
 
@@ -119,7 +140,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
       await Future<void>.delayed(const Duration(milliseconds: 300));
       await _checkPermission();
     } catch (e) {
-      debugPrint('Failed to request listener rebind: $e');
+      _debugLog('Failed to request listener rebind: $e');
     }
   }
 
@@ -127,7 +148,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     try {
       await _platform.invokeMethod('openAutoStartSettings');
     } catch (e) {
-      debugPrint('Failed to open auto-start settings: $e');
+      _debugLog('Failed to open auto-start settings: $e');
     }
   }
 
@@ -135,7 +156,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     try {
       await _platform.invokeMethod('openBatteryOptimizationSettings');
     } catch (e) {
-      debugPrint('Failed to open battery optimization settings: $e');
+      _debugLog('Failed to open battery optimization settings: $e');
     }
   }
 
@@ -152,15 +173,54 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         _notifications
           ..clear()
           ..addAll(loaded);
+        _selectedAppPackages.clear();
         _isLoading = false;
       });
       for (final notification in loaded) {
         _ensureAppIcon(_packageName(notification));
       }
     } catch (e) {
-      debugPrint('Failed to load notifications: $e');
+      _debugLog('Failed to load notifications: $e');
       if (!mounted) return;
       setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _setAppsReadStatus(
+    Set<String> packageNames,
+    bool isRead, {
+    bool clearSelection = false,
+  }) async {
+    if (packageNames.isEmpty || _isUpdatingReadState) {
+      return;
+    }
+
+    setState(() => _isUpdatingReadState = true);
+    try {
+      await _platform.invokeMethod<int>('setAppsReadStatus', <String, dynamic>{
+        'packageNames': packageNames.toList(growable: false),
+        'isRead': isRead,
+      });
+      if (!mounted) return;
+      setState(() {
+        for (final notification in _notifications) {
+          if (packageNames.contains(_packageName(notification))) {
+            notification['isRead'] = isRead;
+          }
+        }
+        if (clearSelection) {
+          _selectedAppPackages.clear();
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update app read state: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingReadState = false);
+      }
     }
   }
 
@@ -212,7 +272,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         }
       });
     } catch (e) {
-      debugPrint('Failed to get app icon for $packageName: $e');
+      _debugLog('Failed to get app icon for $packageName: $e');
       if (!mounted) return;
       setState(() {
         _iconLoadFailures[packageName] = DateTime.now();
@@ -228,7 +288,10 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     }
   }
 
-  void _openAppFolder(List<AppNotificationGroup> groups, int initialIndex) {
+  Future<void> _openAppFolder(
+    List<AppNotificationGroup> groups,
+    int initialIndex,
+  ) async {
     if (groups.isEmpty) {
       return;
     }
@@ -241,10 +304,11 @@ class _NotificationListScreenState extends State<NotificationListScreen>
                 .map((item) => Map<String, dynamic>.from(item))
                 .toList(growable: false),
             latestTimestamp: group.latestTimestamp,
+            unreadCount: group.unreadCount,
           ),
         )
         .toList(growable: false);
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => AppNotificationsScreen(
           groups: copiedGroups,
@@ -253,6 +317,8 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         ),
       ),
     );
+    if (!mounted) return;
+    _loadSavedNotifications();
   }
 
   Future<void> _openSettings() async {
@@ -283,11 +349,13 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         (a, b) => (b['timestamp'] as int).compareTo(a['timestamp'] as int),
       );
       final first = items.first;
+      final unreadCount = items.where((item) => !_isRead(item)).length;
       return AppNotificationGroup(
         appName: _appName(first),
         packageName: entry.key,
         notifications: items,
         latestTimestamp: items.first['timestamp'] as int,
+        unreadCount: unreadCount,
       );
     }).toList();
 
@@ -295,20 +363,37 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     return groups;
   }
 
+  void _toggleAppSelection(String packageName) {
+    setState(() {
+      if (_selectedAppPackages.contains(packageName)) {
+        _selectedAppPackages.remove(packageName);
+      } else {
+        _selectedAppPackages.add(packageName);
+      }
+    });
+  }
+
+  void _clearAppSelection() {
+    if (_selectedAppPackages.isEmpty) return;
+    setState(() {
+      _selectedAppPackages.clear();
+    });
+  }
+
   Widget _appAvatar(String appName, String packageName) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final iconBytes = _appIconCache[packageName];
     final hasIcon = iconBytes != null && iconBytes.isNotEmpty;
     return Container(
-      width: 44,
-      height: 44,
+      width: 40,
+      height: 40,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? const [Color(0xFF10303C), Color(0xFF0F1C30)]
+              ? const [Colors.black, Colors.black]
               : const [Color(0xFFE8F3FF), Color(0xFFD8EAFE)],
         ),
         border: Border.all(
@@ -318,11 +403,11 @@ class _NotificationListScreenState extends State<NotificationListScreen>
       alignment: Alignment.center,
       child: hasIcon
           ? ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(9),
               child: Image.memory(
                 iconBytes,
-                width: 30,
-                height: 30,
+                width: 26,
+                height: 26,
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.high,
               ),
@@ -339,6 +424,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
   }
 
   Widget _overviewCard(List<AppNotificationGroup> groups) {
+    final unread = _notifications.where((item) => !_isRead(item)).length;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -355,6 +441,10 @@ class _NotificationListScreenState extends State<NotificationListScreen>
               label: Text('Captured: ${_notifications.length}'),
             ),
             Chip(
+              avatar: const Icon(Icons.mark_email_unread_rounded, size: 16),
+              label: Text('Unread: $unread'),
+            ),
+            Chip(
               avatar: Icon(
                 _isListenerConnected
                     ? Icons.link_rounded
@@ -366,6 +456,64 @@ class _NotificationListScreenState extends State<NotificationListScreen>
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _appBulkActionsCard() {
+    if (_selectedAppPackages.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_selectedAppPackages.length} apps selected',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _isUpdatingReadState
+                        ? null
+                        : () => _setAppsReadStatus(
+                            _selectedAppPackages.toSet(),
+                            true,
+                            clearSelection: true,
+                          ),
+                    icon: const Icon(Icons.done_all_rounded),
+                    label: const Text('Mark Selected Read'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _isUpdatingReadState
+                        ? null
+                        : () => _setAppsReadStatus(
+                            _selectedAppPackages.toSet(),
+                            false,
+                            clearSelection: true,
+                          ),
+                    icon: const Icon(Icons.mark_email_unread_rounded),
+                    label: const Text('Mark Selected Unread'),
+                  ),
+                  TextButton(
+                    onPressed: _isUpdatingReadState ? null : _clearAppSelection,
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -501,6 +649,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
   Widget build(BuildContext context) {
     final groups = _groupedNotifications();
     _primeIconLoads(groups);
+    final isSelectingApps = _selectedAppPackages.isNotEmpty;
 
     final Widget content = _hasPermission
         ? _isLoading
@@ -513,6 +662,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
                       padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
                       child: _overviewCard(groups),
                     ),
+                    _appBulkActionsCard(),
                     Expanded(
                       child: ListView.builder(
                         itemCount: groups.length,
@@ -522,62 +672,135 @@ class _NotificationListScreenState extends State<NotificationListScreen>
                           final packageName = group.packageName;
                           final count = group.notifications.length;
                           final latestTimestamp = group.latestTimestamp;
+                          final unreadCount = group.unreadCount;
+                          final isSelected = _selectedAppPackages.contains(
+                            packageName,
+                          );
 
                           return Card(
                             margin: const EdgeInsets.symmetric(
                               horizontal: 12,
-                              vertical: 6,
+                              vertical: 8,
                             ),
                             child: ListTile(
+                              dense: true,
                               contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
+                                horizontal: 10,
+                                vertical: 5,
                               ),
                               leading: _appAvatar(appName, packageName),
-                              title: Text(appName),
+                              title: Text(
+                                appName,
+                                style: TextStyle(
+                                  fontWeight: unreadCount > 0
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
                               subtitle: Text(
-                                '$count notification${count == 1 ? '' : 's'} • latest ${_formattedTime(context, latestTimestamp)}',
+                                '$count notification${count == 1 ? '' : 's'} • $unreadCount unread • latest ${_formattedTime(context, latestTimestamp)}',
                                 maxLines: 2,
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
+                              trailing: isSelectingApps
+                                  ? Checkbox(
+                                      value: isSelected,
+                                      onChanged: _isUpdatingReadState
+                                          ? null
+                                          : (_) => _toggleAppSelection(
+                                              packageName,
+                                            ),
+                                    )
+                                  : Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            color:
+                                                Theme.of(context).brightness ==
+                                                    Brightness.dark
+                                                ? AppPalette.surfaceSoft
+                                                : AppPalette.lightSurfaceSoft,
+                                            border: Border.all(
+                                              color:
+                                                  Theme.of(
+                                                        context,
+                                                      ).brightness ==
+                                                      Brightness.dark
+                                                  ? AppPalette.stroke
+                                                  : AppPalette.lightStroke,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            unreadCount > 0
+                                                ? '$unreadCount unread'
+                                                : '$count total',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.primary,
+                                            ),
+                                          ),
+                                        ),
+                                        PopupMenuButton<String>(
+                                          onSelected: (value) {
+                                            if (value == 'read') {
+                                              _setAppsReadStatus(<String>{
+                                                packageName,
+                                              }, true);
+                                            } else if (value == 'unread') {
+                                              _setAppsReadStatus(<String>{
+                                                packageName,
+                                              }, false);
+                                            } else if (value == 'bulk_select') {
+                                              _toggleAppSelection(packageName);
+                                            }
+                                          },
+                                          itemBuilder: (context) {
+                                            return <PopupMenuEntry<String>>[
+                                              if (unreadCount > 0)
+                                                const PopupMenuItem<String>(
+                                                  value: 'read',
+                                                  child: Text(
+                                                    'Mark app as read',
+                                                  ),
+                                                ),
+                                              if (unreadCount < count)
+                                                const PopupMenuItem<String>(
+                                                  value: 'unread',
+                                                  child: Text(
+                                                    'Mark app as unread',
+                                                  ),
+                                                ),
+                                              const PopupMenuItem<String>(
+                                                value: 'bulk_select',
+                                                child: Text(
+                                                  'Select for bulk actions',
+                                                ),
+                                              ),
+                                            ];
+                                          },
+                                        ),
+                                      ],
                                     ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(999),
-                                      color:
-                                          Theme.of(context).brightness ==
-                                              Brightness.dark
-                                          ? AppPalette.surfaceSoft
-                                          : AppPalette.lightSurfaceSoft,
-                                      border: Border.all(
-                                        color:
-                                            Theme.of(context).brightness ==
-                                                Brightness.dark
-                                            ? AppPalette.stroke
-                                            : AppPalette.lightStroke,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '$count',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.primary,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  const Icon(Icons.chevron_right_rounded),
-                                ],
-                              ),
-                              onTap: () => _openAppFolder(groups, index),
+                              onTap: () {
+                                if (isSelectingApps) {
+                                  _toggleAppSelection(packageName);
+                                  return;
+                                }
+                                _openAppFolder(groups, index);
+                              },
+                              onLongPress: _isUpdatingReadState
+                                  ? null
+                                  : () => _toggleAppSelection(packageName),
                             ),
                           );
                         },
@@ -596,7 +819,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
               color: Theme.of(context).colorScheme.primary,
             ),
             const SizedBox(width: 8),
-            const Text('Notification Vault'),
+            const Text('EchoLog'),
           ],
         ),
         actions: [

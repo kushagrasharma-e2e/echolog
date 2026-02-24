@@ -4,14 +4,14 @@ import '../features/notifications/screens/notification_list_screen.dart';
 import 'app_theme.dart';
 import 'theme_controller.dart';
 
-class NotificationVaultApp extends StatefulWidget {
-  const NotificationVaultApp({super.key});
+class EchoLogApp extends StatefulWidget {
+  const EchoLogApp({super.key});
 
   @override
-  State<NotificationVaultApp> createState() => _NotificationVaultAppState();
+  State<EchoLogApp> createState() => _EchoLogAppState();
 }
 
-class _NotificationVaultAppState extends State<NotificationVaultApp> {
+class _EchoLogAppState extends State<EchoLogApp> {
   final AppThemeController _themeController = AppThemeController();
 
   @override
@@ -25,11 +25,11 @@ class _NotificationVaultAppState extends State<NotificationVaultApp> {
     return AnimatedBuilder(
       animation: _themeController,
       builder: (context, _) => MaterialApp(
-        title: 'Notification Vault',
+        title: 'EchoLog',
         debugShowCheckedModeBanner: false,
         themeMode: _themeController.themeMode,
-        theme: NotificationVaultTheme.lightTheme(),
-        darkTheme: NotificationVaultTheme.darkTheme(),
+        theme: EchoLogTheme.lightTheme(),
+        darkTheme: EchoLogTheme.darkTheme(),
         home: NotificationListScreen(themeController: _themeController),
       ),
     );

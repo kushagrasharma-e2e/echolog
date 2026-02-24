@@ -1,11 +1,11 @@
 {
-    "name": "notification_vault",
-    "short_name": "notification_vault",
+    "name": "EchoLog",
+    "short_name": "EchoLog",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Capture and manage notification history on-device.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

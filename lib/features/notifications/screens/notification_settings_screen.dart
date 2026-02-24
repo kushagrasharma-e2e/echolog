@@ -23,15 +23,18 @@ class NotificationSettingsScreen extends StatefulWidget {
 
 class _NotificationSettingsScreenState
     extends State<NotificationSettingsScreen> {
-  static const _platform = MethodChannel('notification_vault/settings');
+  static const _platform = MethodChannel('echolog/settings');
 
   late bool _hasNotifications;
+  bool _hasReadNotifications = false;
   bool _isClearing = false;
+  bool _isClearingRead = false;
 
   @override
   void initState() {
     super.initState();
     _hasNotifications = widget.hasNotifications;
+    _refreshNotificationFlags();
   }
 
   Future<void> _openCaptureSettings() async {
@@ -73,7 +76,10 @@ class _NotificationSettingsScreenState
     try {
       await _platform.invokeMethod('clearSavedNotifications');
       if (!mounted) return;
-      setState(() => _hasNotifications = false);
+      setState(() {
+        _hasNotifications = false;
+        _hasReadNotifications = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('All notifications deleted.')),
       );
@@ -85,6 +91,83 @@ class _NotificationSettingsScreenState
     } finally {
       if (mounted) {
         setState(() => _isClearing = false);
+      }
+    }
+  }
+
+  Future<void> _refreshNotificationFlags() async {
+    try {
+      final raw = await _platform.invokeMethod<List<dynamic>>(
+        'getSavedNotifications',
+      );
+      if (!mounted) return;
+      final items = raw ?? const <dynamic>[];
+      final hasNotifications = items.isNotEmpty;
+      final hasRead = items.any((item) {
+        if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          return map['isRead'] == true;
+        }
+        return false;
+      });
+      setState(() {
+        _hasNotifications = hasNotifications;
+        _hasReadNotifications = hasRead;
+      });
+    } catch (_) {
+      // Keep existing flags when refresh fails.
+    }
+  }
+
+  Future<void> _clearReadNotifications() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete read notifications?'),
+          content: const Text(
+            'This removes only notifications marked as read. Unread notifications will be kept.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete Read'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+
+    setState(() => _isClearingRead = true);
+    try {
+      final removed =
+          await _platform.invokeMethod<int>('clearReadNotifications') ?? 0;
+      if (!mounted) return;
+      await _refreshNotificationFlags();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            removed > 0
+                ? 'Deleted $removed read notification${removed == 1 ? '' : 's'}.'
+                : 'No read notifications to delete.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to delete read notifications: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isClearingRead = false);
       }
     }
   }
@@ -207,7 +290,7 @@ class _NotificationSettingsScreenState
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Delete all notifications',
+                    'Delete notifications',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -222,6 +305,21 @@ class _NotificationSettingsScreenState
                   : 'No captured notifications available to delete.',
             ),
             const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: !_hasReadNotifications || _isClearingRead
+                    ? null
+                    : _clearReadNotifications,
+                icon: const Icon(Icons.drafts_rounded),
+                label: Text(
+                  _isClearingRead
+                      ? 'Deleting Read...'
+                      : 'Delete Read Notifications',
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(

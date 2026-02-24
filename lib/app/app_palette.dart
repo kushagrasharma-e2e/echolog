@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
 class AppPalette {
-  static const Color backgroundTop = Color(0xFF03060A);
-  static const Color backgroundBottom = Color(0xFF080C13);
-  static const Color lightBackgroundTop = Color(0xFFEAF4FF);
-  static const Color lightBackgroundBottom = Color(0xFFD7E8FF);
-  static const Color surface = Color(0xFF0F1620);
-  static const Color surfaceSoft = Color(0xFF131D2A);
+  static const Color backgroundTop = Color(0xFF000000);
+  static const Color backgroundBottom = Color(0xFF000000);
+  static const Color lightBackgroundTop = Color(0xFFF2F7FB);
+  static const Color lightBackgroundBottom = Color(0xFFE7F0F8);
+  static const Color surface = Color(0xFF000000);
+  static const Color surfaceSoft = Color(0xFF000000);
   static const Color lightSurface = Color(0xFFF5FAFF);
   static const Color lightSurfaceSoft = Color(0xFFE8F1FC);
   static const Color stroke = Color(0xFF223246);

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app_palette.dart';
 
-class NotificationVaultTheme {
+class EchoLogTheme {
   static ThemeData darkTheme() {
     final base = ThemeData.dark(useMaterial3: true);
 
@@ -41,12 +42,13 @@ class NotificationVaultTheme {
       appBarTheme: const AppBarTheme(
         elevation: 0,
         centerTitle: false,
-        backgroundColor: Colors.transparent,
+        backgroundColor: Colors.black,
         foregroundColor: AppPalette.textHigh,
         surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
       ),
       cardTheme: CardThemeData(
-        color: AppPalette.surface.withValues(alpha: 0.9),
+        color: AppPalette.surface,
         margin: EdgeInsets.zero,
         elevation: 0,
         shape: RoundedRectangleBorder(
@@ -140,9 +142,10 @@ class NotificationVaultTheme {
       appBarTheme: const AppBarTheme(
         elevation: 0,
         centerTitle: false,
-        backgroundColor: Colors.transparent,
+        backgroundColor: AppPalette.lightSurface,
         foregroundColor: Color(0xFF10263A),
         surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
       ),
       cardTheme: CardThemeData(
         color: AppPalette.lightSurface.withValues(alpha: 0.92),
