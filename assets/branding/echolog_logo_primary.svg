@@ -1,0 +1,32 @@
+<svg width="1200" height="420" viewBox="0 0 1200 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="shieldGrad" x1="80" y1="40" x2="340" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#29D8FF"/>
+      <stop offset="1" stop-color="#0AA7C7"/>
+    </linearGradient>
+    <linearGradient id="echoGrad" x1="168" y1="146" x2="272" y2="246" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C9F6FF"/>
+      <stop offset="1" stop-color="#7FE9FF"/>
+    </linearGradient>
+    <filter id="glow" x="0" y="0" width="420" height="420" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur stdDeviation="12" result="effect1_foregroundBlur"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#glow)">
+    <path d="M210 44L332 90V192C332 257 282 316 210 346C138 316 88 257 88 192V90L210 44Z" fill="#0A161E"/>
+    <path d="M210 60L319 101V191C319 249 274 302 210 329C146 302 101 249 101 191V101L210 60Z" fill="url(#shieldGrad)"/>
+    <path d="M153 140C153 123 166 110 183 110H237C254 110 267 123 267 140V176C267 193 254 206 237 206H212L181 231V206H183C166 206 153 193 153 176V140Z" fill="#041218"/>
+    <path d="M174 157C174 150 180 144 187 144H233C240 144 246 150 246 157V168C246 175 240 181 233 181H210L195 195V181H187C180 181 174 175 174 168V157Z" fill="url(#echoGrad)"/>
+    <rect x="187" y="157" width="10" height="10" rx="5" fill="#000000"/>
+    <rect x="206" y="157" width="10" height="10" rx="5" fill="#000000"/>
+    <rect x="225" y="157" width="10" height="10" rx="5" fill="#000000"/>
+  </g>
+
+  <g>
+    <text x="390" y="197" fill="#EAFBFF" font-family="monospace, 'Courier New', monospace" font-size="118" font-weight="700" letter-spacing="2">EchoLog</text>
+    <text x="394" y="252" fill="#8FC1CF" font-family="monospace, 'Courier New', monospace" font-size="34" font-weight="500" letter-spacing="1.5">Secure Notification Vault</text>
+  </g>
+</svg>

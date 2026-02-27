@@ -1,6 +1,7 @@
 package com.example.echolog
 
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.content.pm.PackageManager
@@ -10,10 +11,16 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
+import android.provider.MediaStore
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import java.io.File
+import java.io.IOException
 import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -79,6 +86,46 @@ class MainActivity : FlutterActivity() {
                     "clearReadNotifications" -> {
                         val removed = NotificationStore.clearRead(this)
                         result.success(removed)
+                    }
+
+                    "deleteAppNotifications" -> {
+                        val packageNames = parseStringList(call.argument<List<*>>("packageNames"))
+                        if (packageNames.isEmpty()) {
+                            result.error(
+                                "invalid_args",
+                                "packageNames is required",
+                                null,
+                            )
+                        } else {
+                            val removed =
+                                NotificationStore.deleteByPackages(
+                                    context = this,
+                                    packageNames = packageNames,
+                                )
+                            result.success(removed)
+                        }
+                    }
+
+                    "exportNotificationsCsv" -> {
+                        val packageName = call.argument<String>("packageName")?.trim()?.ifBlank { null }
+                        val startTimestamp = parseOptionalLong(call.argument<Any?>("startTimestamp"))
+                        val endTimestamp = parseOptionalLong(call.argument<Any?>("endTimestamp"))
+                        try {
+                            val exportResult =
+                                exportNotificationsCsv(
+                                    packageName = packageName,
+                                    startTimestamp = startTimestamp,
+                                    endTimestamp = endTimestamp,
+                                )
+                            result.success(exportResult)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to export notifications", e)
+                            result.error(
+                                "export_failed",
+                                e.localizedMessage ?: "Failed to export notifications",
+                                null,
+                            )
+                        }
                     }
 
                     "setNotificationsReadStatus" -> {
@@ -409,6 +456,151 @@ class MainActivity : FlutterActivity() {
             .mapNotNull { it?.toString()?.trim() }
             .filter { it.isNotBlank() }
             .distinct()
+    }
+
+    private fun exportNotificationsCsv(
+        packageName: String?,
+        startTimestamp: Long?,
+        endTimestamp: Long?,
+    ): Map<String, Any> {
+        val notifications =
+            NotificationStore.load(this).filter { item ->
+                val itemPackage = (item["package"] as? String).orEmpty()
+                if (!packageName.isNullOrBlank() && itemPackage != packageName) {
+                    return@filter false
+                }
+
+                val timestamp = parseTimestamp(item["timestamp"])
+                if (startTimestamp != null && timestamp < startTimestamp) {
+                    return@filter false
+                }
+                if (endTimestamp != null && timestamp > endTimestamp) {
+                    return@filter false
+                }
+                true
+            }
+
+        if (notifications.isEmpty()) {
+            return mapOf("exportedCount" to 0)
+        }
+
+        val fileName =
+            "echolog_notifications_${
+                SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            }.csv"
+        val csv = buildNotificationsCsv(notifications)
+        return writeCsvToDownloads(
+            fileName = fileName,
+            csv = csv,
+            exportedCount = notifications.size,
+        )
+    }
+
+    private fun buildNotificationsCsv(notifications: List<Map<String, Any>>): String {
+        val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+        val builder = StringBuilder()
+        builder.append('\uFEFF')
+        builder.append(
+            "id,timestamp_ms,timestamp_local,app_name,package_name,title,text,is_read,is_ongoing,category\n",
+        )
+        for (item in notifications) {
+            val timestamp = parseTimestamp(item["timestamp"])
+            val row =
+                listOf(
+                    item["id"],
+                    timestamp,
+                    formatter.format(Date(timestamp)),
+                    item["appName"],
+                    item["package"],
+                    item["title"],
+                    item["text"],
+                    parseBoolean(item["isRead"]),
+                    parseBoolean(item["isOngoing"]),
+                    item["category"],
+                )
+            builder.append(row.joinToString(",") { csvCell(it) })
+            builder.append('\n')
+        }
+        return builder.toString()
+    }
+
+    private fun writeCsvToDownloads(
+        fileName: String,
+        csv: String,
+        exportedCount: Int,
+    ): Map<String, Any> {
+        val bytes = csv.toByteArray(Charsets.UTF_8)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values =
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/EchoLog")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+            val uri =
+                contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("Could not create export file")
+            try {
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(bytes)
+                } ?: throw IOException("Could not open export output stream")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                return mapOf(
+                    "exportedCount" to exportedCount,
+                    "fileName" to fileName,
+                    "exportPath" to "Downloads/EchoLog/$fileName",
+                    "uri" to uri.toString(),
+                )
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+        }
+
+        val directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+        if (!directory.exists()) {
+            directory.mkdirs()
+        }
+        val file = File(directory, fileName)
+        file.writeBytes(bytes)
+        return mapOf(
+            "exportedCount" to exportedCount,
+            "fileName" to fileName,
+            "exportPath" to file.absolutePath,
+        )
+    }
+
+    private fun parseOptionalLong(value: Any?): Long? {
+        return when (value) {
+            is Number -> value.toLong()
+            is String -> value.trim().toLongOrNull()
+            else -> null
+        }
+    }
+
+    private fun parseTimestamp(value: Any?): Long {
+        return when (value) {
+            is Number -> value.toLong()
+            is String -> value.trim().toLongOrNull() ?: 0L
+            else -> 0L
+        }
+    }
+
+    private fun parseBoolean(value: Any?): Boolean {
+        return when (value) {
+            is Boolean -> value
+            is Number -> value.toInt() != 0
+            is String -> value.equals("true", ignoreCase = true)
+            else -> false
+        }
+    }
+
+    private fun csvCell(value: Any?): String {
+        val text = value?.toString().orEmpty().replace("\"", "\"\"")
+        return "\"$text\""
     }
 
     private fun debugLog(message: String, throwable: Throwable? = null) {

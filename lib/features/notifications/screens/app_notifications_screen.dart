@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -47,12 +49,15 @@ class AppNotificationsScreen extends StatefulWidget {
 
 class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
   static const _platform = MethodChannel('echolog/settings');
+  static const _eventChannel = EventChannel('echolog/notifications');
 
   late final PageController _pageController;
   late final List<AppNotificationGroup> _groups;
   late int _currentIndex;
   final Set<String> _selectedNotificationIds = <String>{};
   bool _isUpdatingReadState = false;
+  bool _isDeletingAppNotifications = false;
+  StreamSubscription? _subscription;
 
   @override
   void initState() {
@@ -70,6 +75,13 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
           ),
         )
         .toList(growable: true);
+
+    _subscription = _eventChannel.receiveBroadcastStream().listen(
+      _handleIncomingNotification,
+      onError: (_) {},
+      onDone: () {},
+      cancelOnError: false,
+    );
 
     if (_groups.isEmpty) {
       _currentIndex = 0;
@@ -92,8 +104,84 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
 
   @override
   void dispose() {
+    _subscription?.cancel();
     _pageController.dispose();
     super.dispose();
+  }
+
+  Map<String, dynamic> _normalizeNotification(Object? event) {
+    final rawMap = event is Map ? event : <String, dynamic>{};
+    final data = Map<String, dynamic>.from(rawMap);
+    final ts = data['timestamp'];
+    data['timestamp'] = ts is int
+        ? ts
+        : int.tryParse('$ts') ?? DateTime.now().millisecondsSinceEpoch;
+    data['package'] = '${data['package'] ?? ''}';
+    data['appName'] = '${data['appName'] ?? ''}';
+    data['title'] = '${data['title'] ?? ''}';
+    data['text'] = '${data['text'] ?? ''}';
+    data['isRead'] = data['isRead'] == true;
+    final id = '${data['id'] ?? ''}'.trim();
+    if (id.isEmpty) {
+      data['id'] =
+          '${data['package'] ?? ''}|${data['timestamp'] ?? 0}|${data['title'] ?? ''}|${data['text'] ?? ''}';
+    } else {
+      data['id'] = id;
+    }
+    return data;
+  }
+
+  String _packageName(Map<String, dynamic> notification) {
+    final pkg = '${notification['package'] ?? ''}'.trim();
+    return pkg.isEmpty ? 'unknown.package' : pkg;
+  }
+
+  String _appName(Map<String, dynamic> notification) {
+    final app = '${notification['appName'] ?? ''}'.trim();
+    if (app.isNotEmpty) return app;
+    return 'Unknown app';
+  }
+
+  void _handleIncomingNotification(Object? event) {
+    if (!mounted) return;
+    final data = _normalizeNotification(event);
+    final packageName = _packageName(data);
+    final groupIndex = _groups.indexWhere(
+      (group) => group.packageName == packageName,
+    );
+
+    if (groupIndex < 0) {
+      if (_groups.isNotEmpty) {
+        return;
+      }
+      setState(() {
+        _groups.add(
+          AppNotificationGroup(
+            appName: _appName(data),
+            packageName: packageName,
+            notifications: <Map<String, dynamic>>[data],
+            latestTimestamp: data['timestamp'] as int? ?? 0,
+            unreadCount: data['isRead'] == true ? 0 : 1,
+          ),
+        );
+        _currentIndex = 0;
+      });
+      return;
+    }
+
+    setState(() {
+      final group = _groups[groupIndex];
+      _groups[groupIndex] = group.copyWith(
+        appName: group.appName == 'Unknown app'
+            ? _appName(data)
+            : group.appName,
+        notifications: <Map<String, dynamic>>[
+          Map<String, dynamic>.from(data),
+          ...group.notifications.map((item) => Map<String, dynamic>.from(item)),
+        ],
+      );
+      _refreshGroupMetadata(groupIndex);
+    });
   }
 
   String _notificationId(Map<String, dynamic> notification) {
@@ -282,6 +370,97 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
     } finally {
       if (mounted) {
         setState(() => _isUpdatingReadState = false);
+      }
+    }
+  }
+
+  Future<void> _deleteCurrentAppNotifications() async {
+    if (_isDeletingAppNotifications ||
+        _groups.isEmpty ||
+        _currentIndex < 0 ||
+        _currentIndex >= _groups.length) {
+      return;
+    }
+
+    final group = _groups[_currentIndex];
+    final packageName = group.packageName.trim();
+    final appName = group.appName.trim().isEmpty ? 'this app' : group.appName;
+    if (packageName.isEmpty) {
+      return;
+    }
+
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete app notifications?'),
+        content: Text(
+          'Delete all captured notifications for $appName? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (shouldDelete != true) {
+      return;
+    }
+
+    setState(() => _isDeletingAppNotifications = true);
+    try {
+      final removed =
+          await _platform.invokeMethod<int>(
+            'deleteAppNotifications',
+            <String, dynamic>{
+              'packageNames': <String>[packageName],
+            },
+          ) ??
+          0;
+      if (!mounted) return;
+
+      setState(() {
+        _groups.removeWhere((item) => item.packageName == packageName);
+        _selectedNotificationIds.clear();
+        if (_groups.isEmpty) {
+          _currentIndex = 0;
+        } else if (_currentIndex >= _groups.length) {
+          _currentIndex = _groups.length - 1;
+        }
+      });
+
+      if (_groups.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_pageController.hasClients || _groups.isEmpty) {
+            return;
+          }
+          final safeIndex = _currentIndex.clamp(0, _groups.length - 1);
+          _pageController.jumpToPage(safeIndex);
+        });
+      }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            removed > 0
+                ? 'Deleted $removed notification${removed == 1 ? '' : 's'} for $appName.'
+                : 'No notifications found for $appName.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to delete app notifications: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isDeletingAppNotifications = false);
       }
     }
   }
@@ -563,9 +742,7 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
   Widget build(BuildContext context) {
     if (_groups.isEmpty) {
       return Scaffold(
-        appBar: AppBar(
-          title: const Text('App Notifications'),
-        ),
+        appBar: AppBar(title: const Text('App Notifications')),
         body: const FuturisticBackground(
           child: Center(
             child: Card(
@@ -623,6 +800,8 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
                 _setCurrentAppReadStatus(true);
               } else if (value == 'mark_unread') {
                 _setCurrentAppReadStatus(false);
+              } else if (value == 'delete_app') {
+                _deleteCurrentAppNotifications();
               }
             },
             itemBuilder: (context) {
@@ -636,6 +815,23 @@ class _AppNotificationsScreenState extends State<AppNotificationsScreen> {
                   const PopupMenuItem<String>(
                     value: 'mark_unread',
                     child: Text('Mark app as unread'),
+                  ),
+                if (totalCount > 0)
+                  const PopupMenuItem<String>(
+                    value: 'delete_app',
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.delete_outline_rounded,
+                          color: Colors.red,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Delete all for this app',
+                          style: TextStyle(color: Colors.red),
+                        ),
+                      ],
+                    ),
                   ),
               ];
             },

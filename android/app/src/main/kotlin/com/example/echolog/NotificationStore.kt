@@ -3,19 +3,14 @@ package com.example.echolog
 import android.content.Context
 import android.util.Log
 import java.util.UUID
-import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
 object NotificationStore {
     private const val PREFS_NAME = "echolog_prefs"
     private const val KEY_NOTIFICATIONS = "notifications"
-    private const val MAX_NOTIFICATIONS = 500
     private const val DUPLICATE_SCAN_LIMIT = 80
-    private const val DEFAULT_CONTENT_WINDOW_MS = 12_000L
-    private const val SAME_KEY_CONTENT_WINDOW_MS = 120_000L
-    private const val HIGH_FREQUENCY_CONTENT_WINDOW_MS = 600_000L
-    private const val CUMULATIVE_CONTENT_WINDOW_MS = 180_000L
+    private const val ONGOING_DUPLICATE_WINDOW_MS = 5 * 60 * 1000L
     private const val TAG = "NotificationStore"
 
     fun save(context: Context, data: Map<String, Any>): Map<String, Any>? {
@@ -23,21 +18,16 @@ object NotificationStore {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val current = readArray(prefs.getString(KEY_NOTIFICATIONS, null))
             val normalized = normalizeIncoming(data)
-            if (isDuplicate(current, normalized)) {
+            if (isDuplicate(current = current, incoming = normalized)) {
                 debugLog("Skipped duplicate notification")
-                return null
+                return emptyMap()
             }
 
             val updated = JSONArray()
             updated.put(normalized)
 
-            var count = 1
             for (i in 0 until current.length()) {
-                if (count >= MAX_NOTIFICATIONS) {
-                    break
-                }
                 updated.put(current.getJSONObject(i))
-                count++
             }
 
             prefs.edit().putString(KEY_NOTIFICATIONS, updated.toString()).apply()
@@ -54,7 +44,7 @@ object NotificationStore {
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val array = readArray(prefs.getString(KEY_NOTIFICATIONS, null))
-            val deduped = JSONArray()
+            val normalizedArray = JSONArray()
 
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
@@ -72,15 +62,11 @@ object NotificationStore {
                     obj.put("isRead", false)
                     shouldRewrite = true
                 }
-                if (isDuplicate(deduped, obj)) {
-                    shouldRewrite = true
-                    continue
-                }
-                deduped.put(obj)
+                normalizedArray.put(obj)
                 result.add(toNotificationMap(obj))
             }
-            if (shouldRewrite || deduped.length() != array.length()) {
-                prefs.edit().putString(KEY_NOTIFICATIONS, deduped.toString()).apply()
+            if (shouldRewrite) {
+                prefs.edit().putString(KEY_NOTIFICATIONS, normalizedArray.toString()).apply()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load notifications", e)
@@ -179,6 +165,45 @@ object NotificationStore {
         return removedCount
     }
 
+    fun deleteByPackages(
+        context: Context,
+        packageNames: Collection<String>,
+    ): Int {
+        val packageSet = packageNames.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        if (packageSet.isEmpty()) {
+            return 0
+        }
+
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val array = readArray(prefs.getString(KEY_NOTIFICATIONS, null))
+        if (array.length() == 0) {
+            return 0
+        }
+
+        val updated = JSONArray()
+        var removedCount = 0
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            val packageName = obj.optString("package", "")
+            if (packageSet.contains(packageName)) {
+                removedCount++
+                continue
+            }
+            updated.put(obj)
+        }
+
+        if (removedCount == 0) {
+            return 0
+        }
+
+        if (updated.length() == 0) {
+            prefs.edit().remove(KEY_NOTIFICATIONS).apply()
+        } else {
+            prefs.edit().putString(KEY_NOTIFICATIONS, updated.toString()).apply()
+        }
+        return removedCount
+    }
+
     private fun readArray(raw: String?): JSONArray {
         if (raw.isNullOrBlank()) {
             return JSONArray()
@@ -188,85 +213,6 @@ object NotificationStore {
         } catch (_: Exception) {
             JSONArray()
         }
-    }
-
-    private fun isDuplicate(current: JSONArray, data: Map<String, Any>): Boolean {
-        val packageName = (data["package"] as? String).orEmpty()
-        val notificationKey = (data["notificationKey"] as? String).orEmpty()
-        val title = (data["title"] as? String).orEmpty()
-        val text = (data["text"] as? String).orEmpty()
-        val timestamp = (data["timestamp"] as? Number)?.toLong() ?: System.currentTimeMillis()
-        val category = (data["category"] as? String).orEmpty()
-        val isOngoing = parseBoolean(data["isOngoing"])
-        val payloadWindowMs = duplicateWindowMillis(
-            category = category,
-            isOngoing = isOngoing,
-            sameKey = false,
-        )
-        val sameKeyWindowMs = duplicateWindowMillis(
-            category = category,
-            isOngoing = isOngoing,
-            sameKey = true,
-        )
-
-        val maxIndex = minOf(current.length(), DUPLICATE_SCAN_LIMIT)
-        for (i in 0 until maxIndex) {
-            val obj = current.getJSONObject(i)
-            val existingPackage = obj.optString("package", "")
-            if (existingPackage != packageName) {
-                continue
-            }
-
-            val existingKey = obj.optString("notificationKey", "")
-            val existingTs = obj.optLong("timestamp", 0L)
-            val existingTitle = obj.optString("title", "")
-            val existingText = obj.optString("text", "")
-            val sameKey = notificationKey.isNotBlank() && existingKey == notificationKey
-            if (sameKey) {
-                val isSamePayload =
-                    existingTitle == title &&
-                        existingText == text &&
-                        existingTs > 0L &&
-                        timestamp > 0L &&
-                        abs(existingTs - timestamp) <= sameKeyWindowMs
-                if (isSamePayload) {
-                    return true
-                }
-                val isCumulativeUpdate =
-                    existingTitle == title &&
-                        isCumulativeContent(existingText, text) &&
-                        existingTs > 0L &&
-                        timestamp > 0L &&
-                        abs(existingTs - timestamp) <= CUMULATIVE_CONTENT_WINDOW_MS
-                if (isCumulativeUpdate) {
-                    return true
-                }
-                continue
-            }
-
-            val isSameTimestampPayload = existingTs > 0L &&
-                    timestamp > 0L &&
-                    existingTitle == title &&
-                    existingText == text &&
-                    abs(existingTs - timestamp) <= payloadWindowMs
-            if (isSameTimestampPayload) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun isDuplicate(current: JSONArray, incoming: JSONObject): Boolean {
-        val incomingData = mapOf(
-            "package" to incoming.optString("package", ""),
-            "notificationKey" to incoming.optString("notificationKey", ""),
-            "title" to incoming.optString("title", ""),
-            "text" to incoming.optString("text", ""),
-            "timestamp" to incoming.optLong("timestamp", System.currentTimeMillis()),
-            "category" to incoming.optString("category", ""),
-            "isOngoing" to incoming.optBoolean("isOngoing", false),
-        )
-        return isDuplicate(current, incomingData)
     }
 
     private fun normalizeIncoming(data: Map<String, Any>): JSONObject {
@@ -302,6 +248,66 @@ object NotificationStore {
         return "$packageName:$timestamp:${UUID.randomUUID()}"
     }
 
+    private fun isDuplicate(current: JSONArray, incoming: JSONObject): Boolean {
+        val incomingPackage = incoming.optString("package", "").trim()
+        val incomingTitle = incoming.optString("title", "").trim()
+        val incomingText = incoming.optString("text", "").trim()
+        val incomingKey = incoming.optString("notificationKey", "").trim()
+        val incomingTimestamp = incoming.optLong("timestamp", 0L)
+        val incomingIsOngoing = incoming.optBoolean("isOngoing", false)
+
+        if (incomingPackage.isEmpty()) {
+            return false
+        }
+
+        val scanLimit = minOf(current.length(), DUPLICATE_SCAN_LIMIT)
+        for (i in 0 until scanLimit) {
+            val existing = current.getJSONObject(i)
+            if (!matchesBasePayload(existing = existing, incomingPackage = incomingPackage, incomingTitle = incomingTitle, incomingText = incomingText)) {
+                continue
+            }
+
+            if (incomingIsOngoing && existing.optBoolean("isOngoing", false)) {
+                if (!isWithinWindow(existingTimestamp = existing.optLong("timestamp", 0L), incomingTimestamp = incomingTimestamp, windowMs = ONGOING_DUPLICATE_WINDOW_MS)) {
+                    continue
+                }
+                val existingKey = existing.optString("notificationKey", "").trim()
+                if (incomingKey.isNotBlank() && existingKey.isNotBlank() && incomingKey != existingKey) {
+                    continue
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun matchesBasePayload(
+        existing: JSONObject,
+        incomingPackage: String,
+        incomingTitle: String,
+        incomingText: String,
+    ): Boolean {
+        val existingPackage = existing.optString("package", "").trim()
+        if (existingPackage != incomingPackage) {
+            return false
+        }
+
+        val existingTitle = existing.optString("title", "").trim()
+        if (existingTitle != incomingTitle) {
+            return false
+        }
+
+        val existingText = existing.optString("text", "").trim()
+        return existingText == incomingText
+    }
+
+    private fun isWithinWindow(existingTimestamp: Long, incomingTimestamp: Long, windowMs: Long): Boolean {
+        if (existingTimestamp <= 0L || incomingTimestamp <= 0L) {
+            return true
+        }
+        return kotlin.math.abs(existingTimestamp - incomingTimestamp) <= windowMs
+    }
+
     private fun parseBoolean(value: Any?): Boolean {
         return when (value) {
             is Boolean -> value
@@ -323,48 +329,6 @@ object NotificationStore {
             "isOngoing" to obj.optBoolean("isOngoing", false),
             "category" to obj.optString("category", ""),
         )
-    }
-
-    private fun duplicateWindowMillis(
-        category: String,
-        isOngoing: Boolean,
-        sameKey: Boolean,
-    ): Long {
-        val normalizedCategory = category.trim().lowercase()
-        val isHighFrequencyCategory =
-            normalizedCategory == "transport" ||
-                normalizedCategory == "call" ||
-                normalizedCategory == "progress" ||
-                normalizedCategory == "service" ||
-                normalizedCategory == "navigation"
-
-        if (isOngoing || isHighFrequencyCategory) {
-            return HIGH_FREQUENCY_CONTENT_WINDOW_MS
-        }
-        if (sameKey) {
-            return SAME_KEY_CONTENT_WINDOW_MS
-        }
-        return DEFAULT_CONTENT_WINDOW_MS
-    }
-
-    private fun isCumulativeContent(previous: String, current: String): Boolean {
-        val prev = normalizeText(previous)
-        val curr = normalizeText(current)
-        if (prev.isBlank() || curr.isBlank()) {
-            return false
-        }
-        if (curr == prev) {
-            return true
-        }
-        if (!curr.startsWith(prev)) {
-            return false
-        }
-        val delta = curr.removePrefix(prev).trim()
-        return delta.isNotBlank() && delta.length <= 220
-    }
-
-    private fun normalizeText(value: String): String {
-        return value.trim().replace(Regex("\\s+"), " ")
     }
 
     private fun debugLog(message: String) {

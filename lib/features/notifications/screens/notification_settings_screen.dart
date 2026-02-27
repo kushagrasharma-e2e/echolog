@@ -29,6 +29,10 @@ class _NotificationSettingsScreenState
   bool _hasReadNotifications = false;
   bool _isClearing = false;
   bool _isClearingRead = false;
+  bool _isExporting = false;
+  String? _selectedExportPackage;
+  DateTimeRange? _selectedDateRange;
+  List<_ExportAppOption> _exportApps = const <_ExportAppOption>[];
 
   @override
   void initState() {
@@ -103,19 +107,146 @@ class _NotificationSettingsScreenState
       if (!mounted) return;
       final items = raw ?? const <dynamic>[];
       final hasNotifications = items.isNotEmpty;
-      final hasRead = items.any((item) {
+      final appNamesByPackage = <String, String>{};
+      var hasRead = false;
+      for (final item in items) {
         if (item is Map) {
           final map = Map<String, dynamic>.from(item);
-          return map['isRead'] == true;
+          final packageName = '${map['package'] ?? ''}'.trim();
+          if (packageName.isNotEmpty) {
+            final appName = '${map['appName'] ?? ''}'.trim();
+            appNamesByPackage.putIfAbsent(
+              packageName,
+              () => appName.isEmpty ? packageName : appName,
+            );
+          }
+          if (map['isRead'] == true) {
+            hasRead = true;
+          }
         }
-        return false;
-      });
+      }
+      final exportApps =
+          appNamesByPackage.entries
+              .map(
+                (entry) => _ExportAppOption(
+                  packageName: entry.key,
+                  appName: entry.value,
+                ),
+              )
+              .toList(growable: false)
+            ..sort(
+              (a, b) =>
+                  a.appName.toLowerCase().compareTo(b.appName.toLowerCase()),
+            );
+      final selectedPackage = _selectedExportPackage;
       setState(() {
         _hasNotifications = hasNotifications;
         _hasReadNotifications = hasRead;
+        _exportApps = exportApps;
+        if (selectedPackage == null) {
+          _selectedExportPackage = null;
+        } else {
+          final stillAvailable = exportApps.any(
+            (app) => app.packageName == selectedPackage,
+          );
+          _selectedExportPackage = stillAvailable ? selectedPackage : null;
+        }
       });
     } catch (_) {
       // Keep existing flags when refresh fails.
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$month/$day/${date.year}';
+  }
+
+  String _dateRangeLabel(DateTimeRange range) {
+    return '${_formatDate(range.start)} - ${_formatDate(range.end)}';
+  }
+
+  int _startOfDayMillis(DateTime date) {
+    final local = DateTime(date.year, date.month, date.day);
+    return local.millisecondsSinceEpoch;
+  }
+
+  int _endOfDayMillis(DateTime date) {
+    final local = DateTime(date.year, date.month, date.day, 23, 59, 59, 999);
+    return local.millisecondsSinceEpoch;
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(now.year, now.month, now.day),
+      initialDateRange: _selectedDateRange,
+      helpText: 'Select log date range',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _selectedDateRange = picked);
+  }
+
+  void _clearExportFilters() {
+    setState(() {
+      _selectedExportPackage = null;
+      _selectedDateRange = null;
+    });
+  }
+
+  Future<void> _downloadFilteredLogs() async {
+    if (_isExporting || !_hasNotifications) return;
+
+    setState(() => _isExporting = true);
+    try {
+      final args = <String, dynamic>{};
+      if (_selectedExportPackage != null) {
+        args['packageName'] = _selectedExportPackage;
+      }
+      final selectedRange = _selectedDateRange;
+      if (selectedRange != null) {
+        args['startTimestamp'] = _startOfDayMillis(selectedRange.start);
+        args['endTimestamp'] = _endOfDayMillis(selectedRange.end);
+      }
+
+      final raw = await _platform.invokeMethod<dynamic>(
+        'exportNotificationsCsv',
+        args,
+      );
+      if (!mounted) return;
+      final result = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : const <String, dynamic>{};
+      final exportedCount = (result['exportedCount'] as num?)?.toInt() ?? 0;
+      if (exportedCount == 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No notifications matched your filters.'),
+          ),
+        );
+        return;
+      }
+      final exportPath =
+          '${result['exportPath'] ?? result['uri'] ?? result['fileName'] ?? 'Downloads'}';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Downloaded $exportedCount log${exportedCount == 1 ? '' : 's'} to $exportPath',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Failed to download logs: $e')));
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
     }
   }
 
@@ -340,6 +471,120 @@ class _NotificationSettingsScreenState
     );
   }
 
+  Widget _exportCard() {
+    final canExport = _hasNotifications && !_isExporting;
+    final hasActiveFilters =
+        _selectedExportPackage != null || _selectedDateRange != null;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.download_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Download notification logs',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _hasNotifications
+                  ? 'Export your captured logs as a CSV file with app and date filters.'
+                  : 'Capture notifications first to download logs.',
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String?>(
+              key: ValueKey<String?>(_selectedExportPackage),
+              initialValue: _selectedExportPackage,
+              decoration: const InputDecoration(
+                labelText: 'App filter',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('All apps'),
+                ),
+                ..._exportApps.map(
+                  (app) => DropdownMenuItem<String?>(
+                    value: app.packageName,
+                    child: Text(app.appName),
+                  ),
+                ),
+              ],
+              onChanged: canExport
+                  ? (value) {
+                      setState(() => _selectedExportPackage = value);
+                    }
+                  : null,
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: canExport ? _pickDateRange : null,
+                icon: const Icon(Icons.date_range_rounded),
+                label: Text(
+                  _selectedDateRange == null
+                      ? 'All dates'
+                      : _dateRangeLabel(_selectedDateRange!),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: canExport ? _downloadFilteredLogs : null,
+                    icon: const Icon(Icons.file_download_rounded),
+                    label: Text(
+                      _isExporting ? 'Downloading...' : 'Download CSV',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: !canExport || !hasActiveFilters
+                    ? null
+                    : _clearExportFilters,
+                child: const Text('Reset filters'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDarkMode = widget.themeController.isDarkMode;
@@ -364,6 +609,12 @@ class _NotificationSettingsScreenState
               _captureCard(),
               const SizedBox(height: 16),
               _sectionTitle(
+                'Export Logs',
+                'Download captured notifications using app and date filters.',
+              ),
+              _exportCard(),
+              const SizedBox(height: 16),
+              _sectionTitle(
                 'Danger Zone',
                 'Use with care. This action cannot be undone.',
               ),
@@ -374,4 +625,11 @@ class _NotificationSettingsScreenState
       ),
     );
   }
+}
+
+class _ExportAppOption {
+  const _ExportAppOption({required this.packageName, required this.appName});
+
+  final String packageName;
+  final String appName;
 }

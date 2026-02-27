@@ -29,13 +29,17 @@ class _NotificationListScreenState extends State<NotificationListScreen>
   bool _isListenerConnected = false;
   bool _isLoading = true;
   bool _isUpdatingReadState = false;
+  bool _isDeletingAppNotifications = false;
   final List<Map<String, dynamic>> _notifications = [];
   final Map<String, Uint8List?> _appIconCache = {};
   final Set<String> _iconFetchInFlight = <String>{};
   final Map<String, DateTime> _iconLoadFailures = {};
   final Set<String> _selectedAppPackages = <String>{};
   static const Duration _iconRetryDelay = Duration(seconds: 20);
+  static const Duration _listenerPollInterval = Duration(seconds: 2);
   StreamSubscription? _subscription;
+  Timer? _listenerPollTimer;
+  bool _isCheckingPermission = false;
 
   void _debugLog(String message) {
     if (kDebugMode) {
@@ -70,9 +74,25 @@ class _NotificationListScreenState extends State<NotificationListScreen>
       },
       onError: (error) {
         _debugLog('EventChannel error: $error');
+        if (!mounted) return;
+        setState(() {
+          _isListenerConnected = false;
+        });
+        _syncListenerPolling(
+          hasPermission: _hasPermission,
+          isListenerConnected: _isListenerConnected,
+        );
       },
       onDone: () {
         _debugLog('EventChannel stream closed');
+        if (!mounted) return;
+        setState(() {
+          _isListenerConnected = false;
+        });
+        _syncListenerPolling(
+          hasPermission: _hasPermission,
+          isListenerConnected: _isListenerConnected,
+        );
       },
       cancelOnError: false,
     );
@@ -80,6 +100,7 @@ class _NotificationListScreenState extends State<NotificationListScreen>
 
   @override
   void dispose() {
+    _listenerPollTimer?.cancel();
     _subscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -111,7 +132,26 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     return notification['isRead'] == true;
   }
 
+  void _syncListenerPolling({
+    required bool hasPermission,
+    required bool isListenerConnected,
+  }) {
+    final shouldPoll = hasPermission && !isListenerConnected;
+    if (!shouldPoll) {
+      _listenerPollTimer?.cancel();
+      _listenerPollTimer = null;
+      return;
+    }
+    _listenerPollTimer ??= Timer.periodic(_listenerPollInterval, (_) {
+      _checkPermission();
+    });
+  }
+
   Future<void> _checkPermission() async {
+    if (_isCheckingPermission) {
+      return;
+    }
+    _isCheckingPermission = true;
     try {
       final bool enabled = await _platform.invokeMethod(
         'isNotificationAccessEnabled',
@@ -129,16 +169,38 @@ class _NotificationListScreenState extends State<NotificationListScreen>
         _hasPermission = enabled;
         _isListenerConnected = connected;
       });
+      _syncListenerPolling(
+        hasPermission: enabled,
+        isListenerConnected: connected,
+      );
     } catch (e) {
       _debugLog('Failed to check permission: $e');
+    } finally {
+      _isCheckingPermission = false;
     }
   }
 
   Future<void> _requestListenerRebind() async {
     try {
       await _platform.invokeMethod('requestNotificationListenerRebind');
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      await _checkPermission();
+      for (var i = 0; i < 12; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await _checkPermission();
+        if (!mounted) return;
+        if (_isListenerConnected) {
+          return;
+        }
+      }
+      if (!mounted) return;
+      if (_hasPermission && !_isListenerConnected) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Listener is still reconnecting. Keep app open for a few seconds and send a test notification.',
+            ),
+          ),
+        );
+      }
     } catch (e) {
       _debugLog('Failed to request listener rebind: $e');
     }
@@ -220,6 +282,75 @@ class _NotificationListScreenState extends State<NotificationListScreen>
     } finally {
       if (mounted) {
         setState(() => _isUpdatingReadState = false);
+      }
+    }
+  }
+
+  Future<void> _deleteNotificationsForApp({
+    required String packageName,
+    required String appName,
+  }) async {
+    if (_isDeletingAppNotifications || packageName.trim().isEmpty) {
+      return;
+    }
+
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete app notifications?'),
+        content: Text(
+          'Delete all captured notifications for $appName? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (shouldDelete != true) {
+      return;
+    }
+
+    setState(() => _isDeletingAppNotifications = true);
+    try {
+      final removed =
+          await _platform.invokeMethod<int>(
+            'deleteAppNotifications',
+            <String, dynamic>{
+              'packageNames': <String>[packageName],
+            },
+          ) ??
+          0;
+      if (!mounted) return;
+      setState(() {
+        _notifications.removeWhere(
+          (item) => _packageName(item) == packageName,
+        );
+        _selectedAppPackages.remove(packageName);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            removed > 0
+                ? 'Deleted $removed notification${removed == 1 ? '' : 's'} for $appName.'
+                : 'No notifications found for $appName.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to delete app notifications: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isDeletingAppNotifications = false);
       }
     }
   }
@@ -762,6 +893,11 @@ class _NotificationListScreenState extends State<NotificationListScreen>
                                               }, false);
                                             } else if (value == 'bulk_select') {
                                               _toggleAppSelection(packageName);
+                                            } else if (value == 'delete_app') {
+                                              _deleteNotificationsForApp(
+                                                packageName: packageName,
+                                                appName: appName,
+                                              );
                                             }
                                           },
                                           itemBuilder: (context) {
@@ -784,6 +920,24 @@ class _NotificationListScreenState extends State<NotificationListScreen>
                                                 value: 'bulk_select',
                                                 child: Text(
                                                   'Select for bulk actions',
+                                                ),
+                                              ),
+                                              const PopupMenuItem<String>(
+                                                value: 'delete_app',
+                                                child: Row(
+                                                  children: [
+                                                    Icon(
+                                                      Icons.delete_outline_rounded,
+                                                      color: Colors.red,
+                                                    ),
+                                                    SizedBox(width: 8),
+                                                    Text(
+                                                      'Delete all for this app',
+                                                      style: TextStyle(
+                                                        color: Colors.red,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
                                             ];

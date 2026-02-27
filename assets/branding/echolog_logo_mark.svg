@@ -1,0 +1,22 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="shieldGrad" x1="128" y1="64" x2="386" y2="402" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#29D8FF"/>
+      <stop offset="1" stop-color="#0AA7C7"/>
+    </linearGradient>
+    <linearGradient id="chatGrad" x1="212" y1="180" x2="320" y2="292" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D0F9FF"/>
+      <stop offset="1" stop-color="#85ECFF"/>
+    </linearGradient>
+  </defs>
+
+  <path d="M256 70L386 119V231C386 310 328 383 256 416C184 383 126 310 126 231V119L256 70Z" fill="#0A161E"/>
+  <path d="M256 88L369 131V230C369 302 316 368 256 398C196 368 143 302 143 230V131L256 88Z" fill="url(#shieldGrad)"/>
+
+  <path d="M187 190C187 171 202 156 221 156H291C310 156 325 171 325 190V234C325 253 310 268 291 268H260L221 299V268C202 268 187 253 187 234V190Z" fill="#05141B"/>
+  <path d="M212 212C212 204 218 198 226 198H286C294 198 300 204 300 212V224C300 232 294 238 286 238H259L242 254V238H226C218 238 212 232 212 224V212Z" fill="url(#chatGrad)"/>
+
+  <rect x="227" y="212" width="12" height="12" rx="6" fill="#000000"/>
+  <rect x="250" y="212" width="12" height="12" rx="6" fill="#000000"/>
+  <rect x="273" y="212" width="12" height="12" rx="6" fill="#000000"/>
+</svg>
